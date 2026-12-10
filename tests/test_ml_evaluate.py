@@ -9,6 +9,7 @@ from backend.ml.evaluate import (
     _compute_drawdown,
     _compute_max_streak,
     evaluate_fold,
+    season_folds,
     simulate_roi,
     walk_forward_backtest,
 )
@@ -170,3 +171,52 @@ def test_walk_forward_backtest_summary_metrics(tmp_path):
     assert "mean_max_drawdown" in results
     assert "mean_max_losing_streak" in results
     assert "mean_kelly_roi_pct" in results
+
+
+def _dates_frame(dates):
+    return pd.DataFrame({"match_date": pd.to_datetime(dates)})
+
+
+def test_season_folds_derives_folds_from_data_up_to_partial_current_season():
+    df = _dates_frame(["2017-08-10", "2019-09-01", "2025-05-01", "2026-12-06"])
+    folds = season_folds(df, first_test_season=2019)
+    assert [f.label for f in folds] == [
+        "2019/20",
+        "2020/21",
+        "2021/22",
+        "2022/23",
+        "2023/24",
+        "2024/25",
+        "2025/26",
+        "2026/27",
+    ]
+    assert folds[-1].test_start == pd.Timestamp("2026-07-01")
+    assert folds[-1].test_end == pd.Timestamp("2027-07-01")
+
+
+def test_season_folds_season_starts_on_july_first():
+    df = _dates_frame(["2018-01-01", "2020-06-30"])
+    assert [f.label for f in season_folds(df, first_test_season=2019)] == ["2019/20"]
+
+
+def test_season_folds_never_overlap_and_test_is_after_train():
+    df = _dates_frame(["2015-08-01", "2026-12-06"])
+    folds = season_folds(df, first_test_season=2019)
+    assert len(folds) == 8
+    for fold in folds:
+        assert fold.train_end <= fold.test_start < fold.test_end
+    for prev, nxt in zip(folds, folds[1:]):
+        assert prev.test_end <= nxt.test_start
+
+
+def test_walk_forward_backtest_folds_follow_the_data():
+    df = _make_multiyear_data()  # last matches in Dec 2024 -> season 2024/25 exists
+    results = walk_forward_backtest(df, "1x2", "base", BASE_FEATURES)
+    assert [f["test_season"] for f in results["folds"]] == [
+        "2019/20",
+        "2020/21",
+        "2021/22",
+        "2022/23",
+        "2023/24",
+        "2024/25",
+    ]

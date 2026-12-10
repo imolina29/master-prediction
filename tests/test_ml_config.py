@@ -4,7 +4,6 @@ from backend.ml.config import (
     MODELS_DIR,
     PREMIUM_FEATURES,
     PREMIUM_LEAGUES,
-    SEASON_BOUNDARIES,
     TARGETS,
 )
 
@@ -26,15 +25,6 @@ def test_targets():
     assert "1x2" in TARGETS
     assert "over25" in TARGETS
     assert "btts" in TARGETS
-
-
-def test_season_boundaries_has_5_folds():
-    assert len(SEASON_BOUNDARIES) == 5
-    for fold in SEASON_BOUNDARIES:
-        assert "train_end" in fold
-        assert "test_start" in fold
-        assert "test_end" in fold
-        assert "label" in fold
 
 
 def test_base_params_has_required_keys():

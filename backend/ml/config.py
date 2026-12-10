@@ -107,36 +107,3 @@ PREMIUM_FEATURES = (
     + _H2H
     + _VENUE
 )
-
-SEASON_BOUNDARIES = [
-    {
-        "train_end": "2019-07-01",
-        "test_start": "2019-07-01",
-        "test_end": "2020-07-01",
-        "label": "2019/20",
-    },
-    {
-        "train_end": "2020-07-01",
-        "test_start": "2020-07-01",
-        "test_end": "2021-07-01",
-        "label": "2020/21",
-    },
-    {
-        "train_end": "2021-07-01",
-        "test_start": "2021-07-01",
-        "test_end": "2022-07-01",
-        "label": "2021/22",
-    },
-    {
-        "train_end": "2022-07-01",
-        "test_start": "2022-07-01",
-        "test_end": "2023-07-01",
-        "label": "2022/23",
-    },
-    {
-        "train_end": "2023-07-01",
-        "test_start": "2023-07-01",
-        "test_end": "2024-07-01",
-        "label": "2023/24",
-    },
-]

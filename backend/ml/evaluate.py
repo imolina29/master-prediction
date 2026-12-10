@@ -1,5 +1,6 @@
 import json
 import logging
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -8,9 +9,35 @@ from sklearn.metrics import accuracy_score, brier_score_loss, log_loss
 from xgboost import XGBClassifier
 
 from backend.betting.value import remove_vig
-from backend.ml.config import BASE_PARAMS, SEASON_BOUNDARIES, TARGETS
+from backend.ml.config import BASE_PARAMS, TARGETS
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Fold:
+    """One walk-forward fold: train on everything before train_end, test on one season."""
+
+    label: str
+    train_end: pd.Timestamp
+    test_start: pd.Timestamp
+    test_end: pd.Timestamp
+
+
+def _season_start_year(date: pd.Timestamp) -> int:
+    """A season runs Jul 1 -> Jun 30 and is named by the year it starts."""
+    return date.year if date.month >= 7 else date.year - 1
+
+
+def season_folds(df: pd.DataFrame, first_test_season: int = 2019) -> list[Fold]:
+    """One fold per season from first_test_season up to the latest season present in df."""
+    last_season = _season_start_year(pd.to_datetime(df["match_date"]).max())
+    folds = []
+    for year in range(first_test_season, last_season + 1):
+        start = pd.Timestamp(year, 7, 1)
+        label = f"{year}/{(year + 1) % 100:02d}"
+        folds.append(Fold(label, start, start, pd.Timestamp(year + 1, 7, 1)))
+    return folds
 
 
 def _compute_drawdown(profit_curve: list[float]) -> float:
@@ -163,21 +190,19 @@ def walk_forward_backtest(
     df["match_date"] = pd.to_datetime(df["match_date"])
 
     folds_results = []
-    for i, boundary in enumerate(SEASON_BOUNDARIES, 1):
-        train = df[df["match_date"] < boundary["train_end"]]
-        test = df[
-            (df["match_date"] >= boundary["test_start"]) & (df["match_date"] < boundary["test_end"])
-        ]
+    for i, fold in enumerate(season_folds(df), 1):
+        train = df[df["match_date"] < fold.train_end]
+        test = df[(df["match_date"] >= fold.test_start) & (df["match_date"] < fold.test_end)]
         if len(train) < 50 or len(test) < 10:
             logger.warning("Fold %d skipped: train=%d, test=%d", i, len(train), len(test))
             continue
 
         fold_metrics = evaluate_fold(train, test, target, feature_cols)
         fold_metrics["fold"] = i
-        fold_metrics["train_end"] = boundary["train_end"]
-        fold_metrics["test_season"] = boundary["label"]
+        fold_metrics["train_end"] = fold.train_end.strftime("%Y-%m-%d")
+        fold_metrics["test_season"] = fold.label
         folds_results.append(fold_metrics)
-        logger.info("Fold %d (%s): accuracy=%.3f", i, boundary["label"], fold_metrics["accuracy"])
+        logger.info("Fold %d (%s): accuracy=%.3f", i, fold.label, fold_metrics["accuracy"])
 
     result = {"folds": folds_results}
     if folds_results:
