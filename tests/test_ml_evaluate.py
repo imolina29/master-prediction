@@ -360,3 +360,23 @@ def test_evaluate_fold_1x2_scores_a_test_season_without_draws():
     metrics = evaluate_fold(train, test, "1x2", BASE_FEATURES)
     assert metrics["n_test"] == len(test)
     assert metrics["log_loss"] > 0
+
+
+def test_outcome_metrics_draw_share_is_share_of_draw_picks():
+    from backend.ml.evaluate import _outcome_metrics
+
+    test = pd.DataFrame({"target_1x2": [0, 1, 2, 0], "elo_diff": [1.0, 1.0, -1.0, 1.0]})
+    metrics = _outcome_metrics(test, np.array([1, 1, 0, 2]), np.full((4, 3), 1 / 3))
+    assert metrics["draw_pct"] == 0.5
+    assert "roi_pct" not in metrics  # no odds columns, no ROI
+
+
+def test_summary_reports_roi_means_only_when_every_fold_has_roi():
+    from backend.ml.evaluate import _summarize
+
+    roi = {"roi_pct": 1.0, "max_drawdown": 2.0, "max_losing_streak": 3, "kelly_roi_pct": 4.0}
+    with_roi = {"accuracy": 0.5, "log_loss": 1.0, **roi}
+    without_roi = {"accuracy": 0.7, "log_loss": 0.8}
+    mixed = _summarize([with_roi, without_roi])
+    assert mixed == {"mean_accuracy": 0.6, "mean_log_loss": 0.9}
+    assert _summarize([with_roi, with_roi])["mean_roi_pct"] == 1.0

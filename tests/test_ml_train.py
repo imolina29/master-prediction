@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+import pytest
 
 import backend.ml.train as tr
 from backend.ml.config import BASE_FEATURES, PREMIUM_FEATURES
@@ -97,3 +98,24 @@ def test_labelled_rows_keep_nan_features_and_drop_missing_targets():
     kept = labelled_rows(df, "btts")
     assert list(kept.index) == [0, 2]
     assert kept["target_btts"].tolist() == [1, 0]
+
+
+def test_tuning_picks_the_candidate_with_the_lowest_validation_loss(monkeypatch):
+    losses = [0.9, 0.7, 0.5, 0.8, 0.6]  # one per TUNING_GRID candidate
+    by_depth_lr = {(c["max_depth"], c["learning_rate"]): x for c, x in zip(tr.TUNING_GRID, losses)}
+
+    class FakeModel:
+        def __init__(self, params):
+            self.best_score = by_depth_lr[(params["max_depth"], params["learning_rate"])]
+
+    monkeypatch.setattr(tr, "_fit", lambda params, *a: FakeModel(params))
+    rows = _make_training_data(n=600)
+    assert tr._tune_hyperparams(rows, "1x2", BASE_FEATURES) == tr.TUNING_GRID[2]
+
+
+@pytest.mark.parametrize("n, tuned", [(499, False), (500, True)])
+def test_tuning_starts_at_500_labelled_rows(monkeypatch, tmp_path, n, tuned):
+    calls = []
+    monkeypatch.setattr(tr, "_tune_hyperparams", lambda *a, **k: calls.append(1) or {})
+    train_model(_make_training_data(n=n), "over25", "base", BASE_FEATURES, models_dir=tmp_path)
+    assert bool(calls) is tuned
