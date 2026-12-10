@@ -18,12 +18,14 @@ def test_health(client):
     assert r.json()["status"] == "ok"
 
 
+@pytest.mark.integration
 def test_upcoming(client):
     r = client.get("/api/public/predictions/upcoming")
     assert r.status_code == 200
     assert "predictions" in r.json()
 
 
+@pytest.mark.integration
 def test_stats(client):
     r = client.get("/api/public/predictions/stats")
     assert r.status_code == 200
@@ -33,6 +35,7 @@ def test_stats(client):
     assert "by_confidence" in data
 
 
+@pytest.mark.integration
 def test_track_record_paginated(client):
     r = client.get("/api/public/predictions/track-record?page=1&per_page=10")
     assert r.status_code == 200
@@ -41,6 +44,7 @@ def test_track_record_paginated(client):
     assert "page" in data
 
 
+@pytest.mark.integration
 def test_league_upcoming(client):
     r = client.get("/api/public/league/la-liga/upcoming")
     assert r.status_code == 200

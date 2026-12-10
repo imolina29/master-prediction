@@ -1,3 +1,5 @@
+import pytest
+
 from backend.api.public.data import (
     get_accuracy_stats,
     get_h2h,
@@ -19,6 +21,7 @@ def test_get_team_features_unknown():
     assert result is None
 
 
+@pytest.mark.integration
 def test_get_accuracy_stats_shape():
     stats = get_accuracy_stats()
     assert "total" in stats
@@ -29,6 +32,7 @@ def test_get_accuracy_stats_shape():
     assert isinstance(stats["accuracy"], float)
 
 
+@pytest.mark.integration
 def test_get_accuracy_stats_confidence_tiers():
     stats = get_accuracy_stats()
     for tier in ["alta", "media", "baja"]:
@@ -39,6 +43,7 @@ def test_get_accuracy_stats_confidence_tiers():
         assert "accuracy" in tier_data
 
 
+@pytest.mark.integration
 def test_get_match_elo_returns_tuple_or_none():
     result = get_match_elo("2026-11-20", "Bayern Munich", "Koln")
     if result is not None:
@@ -47,6 +52,7 @@ def test_get_match_elo_returns_tuple_or_none():
         assert isinstance(result[1], float)
 
 
+@pytest.mark.integration
 def test_get_h2h_returns_list():
     result = get_h2h("Real Madrid", "Celta Vigo")
     assert isinstance(result, list)
