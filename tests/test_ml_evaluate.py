@@ -340,3 +340,23 @@ def test_walk_forward_backtest_folds_follow_the_data():
         "2023/24",
         "2024/25",
     ]
+
+
+def test_walk_forward_backtest_skips_season_of_mostly_unplayed_fixtures():
+    # Early in a new season the frame holds upcoming fixtures (NaN targets) and
+    # only a handful of results: the fold must be skipped, not crash.
+    df = _make_multiyear_data()
+    upcoming = df.iloc[:20].assign(match_date=pd.Timestamp("2025-08-20"), target_1x2=np.nan)
+    played = df.iloc[20:23].assign(match_date=pd.Timestamp("2025-08-10"))
+    results = walk_forward_backtest(pd.concat([df, upcoming, played]), "1x2", "base", BASE_FEATURES)
+    assert "2025/26" not in [f["test_season"] for f in results["folds"]]
+
+
+def test_evaluate_fold_1x2_scores_a_test_season_without_draws():
+    df = _make_multiyear_data()
+    train = df[df["match_date"] < "2023-07-01"]
+    test = df[(df["match_date"] >= "2023-07-01") & (df["match_date"] < "2024-07-01")]
+    test = test[test["target_1x2"] != 1]
+    metrics = evaluate_fold(train, test, "1x2", BASE_FEATURES)
+    assert metrics["n_test"] == len(test)
+    assert metrics["log_loss"] > 0

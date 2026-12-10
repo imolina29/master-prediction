@@ -122,7 +122,7 @@ def evaluate_fold(
 
     metrics = {
         "accuracy": float(accuracy_score(y_test, y_pred)),
-        "log_loss": float(log_loss(y_test, y_proba)),
+        "log_loss": float(log_loss(y_test, y_proba, labels=model.classes_)),
         "n_test": int(len(y_test)),
         "n_train": int(len(train)),
     }
@@ -133,7 +133,7 @@ def evaluate_fold(
     if target == "1x2":
         metrics.update(_outcome_metrics(test, y_pred, y_proba))
     else:
-        metrics["brier_score"] = float(brier_score_loss(y_test, y_proba[:, 1]))
+        metrics["brier_score"] = float(brier_score_loss(y_test, y_proba[:, 1], pos_label=1))
 
     return metrics
 
@@ -213,8 +213,10 @@ def walk_forward_backtest(
 
     folds_results = []
     for i, fold in enumerate(season_folds(df), 1):
-        train = df[df["match_date"] < fold.train_end]
-        test = df[(df["match_date"] >= fold.test_start) & (df["match_date"] < fold.test_end)]
+        train = labelled_rows(df[df["match_date"] < fold.train_end], target)
+        test = labelled_rows(
+            df[(df["match_date"] >= fold.test_start) & (df["match_date"] < fold.test_end)], target
+        )
         if len(train) < 50 or len(test) < 10:
             logger.warning("Fold %d skipped: train=%d, test=%d", i, len(train), len(test))
             continue
