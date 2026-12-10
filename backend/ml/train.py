@@ -4,7 +4,7 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import StratifiedKFold, train_test_split
+from sklearn.model_selection import TimeSeriesSplit
 from xgboost import XGBClassifier
 
 from backend.ml.config import (
@@ -29,37 +29,70 @@ TUNING_GRID = [
 ]
 
 
-def _tune_hyperparams(x: pd.DataFrame, y: pd.Series, target_cfg: dict, n_folds: int = 3) -> dict:
-    best_score = float("inf")
-    best_params = {}
+def labelled_rows(df: pd.DataFrame, target: str) -> pd.DataFrame:
+    """Rows whose target is known. NaN features stay: XGBoost handles them, as in serving."""
+    label = f"target_{target}"
+    rows = df[df[label].notna()]
+    return rows.assign(**{label: rows[label].astype(int)})
 
-    skf = StratifiedKFold(n_splits=n_folds, shuffle=True, random_state=42)
 
+def temporal_holdout(df: pd.DataFrame, frac: float = VAL_SIZE) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Split df by date: the latest ~frac of matches (whole days) become the holdout."""
+    ordered = df.sort_values("match_date", kind="stable")
+    cutoff = ordered["match_date"].iloc[int(len(ordered) * (1 - frac))]
+    return ordered[ordered["match_date"] < cutoff], ordered[ordered["match_date"] >= cutoff]
+
+
+def time_series_splits(df: pd.DataFrame, n_splits: int) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Expanding-window splits over whole match days: validation always follows training."""
+    days = np.sort(df["match_date"].unique())
+    positions = df["match_date"].to_numpy()
+    splits = []
+    for train_days, val_days in TimeSeriesSplit(n_splits=n_splits).split(days):
+        train_idx = np.flatnonzero(np.isin(positions, days[train_days]))
+        val_idx = np.flatnonzero(np.isin(positions, days[val_days]))
+        splits.append((train_idx, val_idx))
+    return splits
+
+
+def _fit(
+    params: dict, fit: pd.DataFrame, early: pd.DataFrame, target: str, feature_cols: list[str]
+):
+    label = f"target_{target}"
+    model = XGBClassifier(**params, early_stopping_rounds=EARLY_STOPPING_ROUNDS)
+    model.fit(
+        fit[feature_cols],
+        fit[label],
+        eval_set=[(early[feature_cols], early[label])],
+        verbose=False,
+    )
+    return model
+
+
+def fit_classifier(
+    train: pd.DataFrame, target: str, feature_cols: list[str], params: dict
+) -> XGBClassifier:
+    """The one way every model is fit (production and backtest): early-stop on the latest 10%."""
+    fit, early = temporal_holdout(labelled_rows(train, target))
+    return _fit(params, fit, early, target, feature_cols)
+
+
+def _tune_hyperparams(
+    rows: pd.DataFrame, target: str, feature_cols: list[str], n_folds: int = 3
+) -> dict:
+    splits = time_series_splits(rows, n_folds)
+    scores = []
     for candidate in TUNING_GRID:
-        params = {
-            **BASE_PARAMS,
-            **target_cfg,
-            **candidate,
-        }
-        fold_scores = []
+        params = {**BASE_PARAMS, **TARGETS[target], **candidate}
+        fold_scores = [
+            _fit(params, rows.iloc[tr], rows.iloc[va], target, feature_cols).best_score
+            for tr, va in splits
+        ]
+        scores.append(float(np.mean(fold_scores)))
 
-        for train_idx, val_idx in skf.split(x, y):
-            x_tr, x_val = x.iloc[train_idx], x.iloc[val_idx]
-            y_tr, y_val = y.iloc[train_idx], y.iloc[val_idx]
-
-            model = XGBClassifier(**params, early_stopping_rounds=EARLY_STOPPING_ROUNDS)
-            model.fit(x_tr, y_tr, eval_set=[(x_val, y_val)], verbose=False)
-
-            score = model.best_score
-            fold_scores.append(score)
-
-        mean_score = float(np.mean(fold_scores))
-        if mean_score < best_score:
-            best_score = mean_score
-            best_params = candidate
-
-    logger.info("Best params (score=%.4f): %s", best_score, best_params)
-    return best_params
+    best = int(np.argmin(scores))
+    logger.info("Best params (score=%.4f): %s", scores[best], TUNING_GRID[best])
+    return TUNING_GRID[best]
 
 
 def train_model(
@@ -74,27 +107,13 @@ def train_model(
         models_dir = MODELS_DIR
     models_dir.mkdir(parents=True, exist_ok=True)
 
-    target_cfg = TARGETS[target]
+    rows = labelled_rows(df, target)
+    tuned = {}
+    if tune and len(rows) >= 500:
+        logger.info("Tuning %s_%s with %d samples...", variant, target, len(rows))
+        tuned = _tune_hyperparams(rows, target, feature_cols)
 
-    x = df[feature_cols].copy()
-    y = df[f"target_{target}"].copy()
-    valid = y.notna() & x.notna().all(axis=1)
-    x = x[valid]
-    y = y[valid].astype(int)
-
-    if tune and len(x) >= 500:
-        logger.info("Tuning %s_%s with %d samples...", variant, target, len(x))
-        tuned = _tune_hyperparams(x, y, target_cfg)
-        params = {**BASE_PARAMS, **target_cfg, **tuned}
-    else:
-        params = {**BASE_PARAMS, **target_cfg}
-
-    x_train, x_val, y_train, y_val = train_test_split(
-        x, y, test_size=VAL_SIZE, random_state=42, stratify=y
-    )
-
-    model = XGBClassifier(**params, early_stopping_rounds=EARLY_STOPPING_ROUNDS)
-    model.fit(x_train, y_train, eval_set=[(x_val, y_val)], verbose=False)
+    model = fit_classifier(rows, target, feature_cols, {**BASE_PARAMS, **TARGETS[target], **tuned})
 
     importance = sorted(
         zip(feature_cols, model.feature_importances_), key=lambda t: t[1], reverse=True
@@ -105,10 +124,9 @@ def train_model(
     path = models_dir / f"{variant}_{target}.joblib"
     joblib.dump(model, path)
     logger.info(
-        "Saved %s (train=%d val=%d trees=%d) → %s",
+        "Saved %s (rows=%d trees=%d) → %s",
         f"{variant}_{target}",
-        len(x_train),
-        len(x_val),
+        len(rows),
         model.best_iteration + 1,
         path,
     )
