@@ -136,3 +136,23 @@ def test_scrape_all_reports_failed_league_seasons():
 
     assert result["failed"] == [("EPL", 2026)]
     assert result["loaded"] == 2 * 9  # 9 successful league-seasons x 2 matches each
+
+
+def test_scrape_all_loads_rows_tagged_with_division_and_normalized_names():
+    loaded = {}
+
+    def fake_load(records, normalize):
+        loaded["divisions"] = {r["division"] for r in records}
+        loaded["normalize"] = normalize
+        return len(records)
+
+    with (
+        patch("backend.etl.understat.fetch_league_season", return_value=SAMPLE_API_RESPONSE),
+        patch("backend.etl.understat.load_xg_records", side_effect=fake_load),
+        patch("backend.etl.understat.time.sleep"),
+    ):
+        result = scrape_all(start_season=2026, end_season=2026)
+
+    assert loaded["divisions"] == {"E0", "SP1", "D1", "I1", "F1"}
+    assert callable(loaded["normalize"])
+    assert result == {"scraped": 10, "loaded": 10, "failed": []}

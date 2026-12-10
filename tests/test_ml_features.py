@@ -333,3 +333,27 @@ def test_unplayed_fixture_has_no_targets():
     row = result[result["home_team"] == "Chelsea"].iloc[0]
     for target in ("target_1x2", "target_over25", "target_btts"):
         assert pd.isna(row[target]), target
+
+
+@pytest.mark.parametrize(
+    "home_goals, away_goals, over25, btts",
+    [
+        (1, 1, 0.0, 1.0),  # 2 goals: not over 2.5
+        (2, 1, 1.0, 1.0),  # 3 goals: over 2.5
+        (0, 3, 1.0, 0.0),  # home blank: no btts
+        (3, 0, 1.0, 0.0),  # away blank: no btts
+        (1, None, None, None),  # half a score is no result
+    ],
+)
+def test_goal_targets_follow_the_final_score(home_goals, away_goals, over25, btts):
+    matches = _make_matches_df()
+    matches.loc[1, ["ft_home_goals", "ft_away_goals"]] = [home_goals, away_goals]
+    result = build_match_features(_make_team_features(), matches)
+    row = result[result["home_team"] == "Chelsea"].iloc[0]
+    assert result["target_over25"].dtype == float
+    assert result["target_btts"].dtype == float
+    for target, expected in (("target_over25", over25), ("target_btts", btts)):
+        if expected is None:
+            assert pd.isna(row[target]), target
+        else:
+            assert row[target] == expected, target
