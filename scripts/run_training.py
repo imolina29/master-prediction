@@ -17,11 +17,12 @@ def main():
         BACKTEST_RESULTS_PATH,
         BASE_FEATURES,
         FEATURES_PATH,
+        MIN_PREMIUM_ROWS,
         PREMIUM_FEATURES,
         TARGETS,
     )
     from backend.ml.evaluate import walk_forward_backtest
-    from backend.ml.features import build_match_features
+    from backend.ml.features import build_match_features, has_xg
     from backend.ml.train import train_all
 
     logger.info("Loading team features from %s", FEATURES_PATH)
@@ -36,8 +37,7 @@ def main():
     match_df = build_match_features(team_features, matches)
     logger.info("Built %d match rows", len(match_df))
 
-    has_xg = match_df["home_xg_for_avg"].notna() & match_df["away_xg_for_avg"].notna()
-    premium_df = match_df[has_xg].copy()
+    premium_df = match_df[has_xg(match_df)].copy()
     base_df = match_df.copy()
     logger.info("Base: %d rows, Premium: %d rows", len(base_df), len(premium_df))
 
@@ -50,7 +50,7 @@ def main():
         walk_forward_backtest(
             base_df, target, "base", BASE_FEATURES, output_path=BACKTEST_RESULTS_PATH
         )
-        if len(premium_df) > 100:
+        if len(premium_df) > MIN_PREMIUM_ROWS:
             walk_forward_backtest(
                 premium_df,
                 target,

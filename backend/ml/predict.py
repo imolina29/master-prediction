@@ -11,6 +11,7 @@ from backend.ml.config import (
     PREMIUM_FEATURES,
     PREMIUM_LEAGUES,
 )
+from backend.ml.features import has_xg
 
 logger = logging.getLogger(__name__)
 
@@ -27,18 +28,14 @@ def _load_model(variant: str, target: str, models_dir: Path | None = None):
     return _model_cache[key]
 
 
-XG_REQUIRED = ("home_xg_for_avg", "away_xg_for_avg")
-
-
 def select_variant(division: str, feature_row: pd.DataFrame) -> str:
     """Premium only for top leagues whose row actually carries xG for both teams.
 
     The premium model is trained with xG; feeding it all-NaN xG degrades it.
     """
-    if division not in PREMIUM_LEAGUES:
-        return "base"
-    has_xg = all(c in feature_row.columns and feature_row[c].notna().all() for c in XG_REQUIRED)
-    return "premium" if has_xg else "base"
+    if division in PREMIUM_LEAGUES and has_xg(feature_row).all():
+        return "premium"
+    return "base"
 
 
 def classify_confidence(max_prob: float) -> str:

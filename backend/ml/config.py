@@ -107,3 +107,6 @@ PREMIUM_FEATURES = (
     + _H2H
     + _VENUE
 )
+
+# A premium (xG) model is trained/backtested only above this many rows with xG.
+MIN_PREMIUM_ROWS = 100

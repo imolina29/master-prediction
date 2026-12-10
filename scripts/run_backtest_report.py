@@ -12,13 +12,18 @@ from pathlib import Path
 
 import pandas as pd
 
-from backend.ml.config import BASE_FEATURES, PREMIUM_FEATURES, PROJECT_ROOT, TARGETS
+from backend.ml.config import (
+    BASE_FEATURES,
+    MIN_PREMIUM_ROWS,
+    PREMIUM_FEATURES,
+    PROJECT_ROOT,
+    TARGETS,
+)
 from backend.ml.evaluate import walk_forward_backtest
 
 logger = logging.getLogger(__name__)
 
 REPORT_PATH = PROJECT_ROOT / "data" / "backtest_report.json"
-MIN_PREMIUM_ROWS = 100  # same threshold as run_training.py
 
 Variants = dict[str, tuple[pd.DataFrame, list[str]]]
 
@@ -60,13 +65,13 @@ def format_table(report: dict) -> str:
 
 def build_variants(team_features: pd.DataFrame, matches: pd.DataFrame) -> Variants:
     """Same frames as scripts/run_training.py: base = all rows, premium = rows with xG."""
-    from backend.ml.features import build_match_features
+    from backend.ml.features import build_match_features, has_xg
 
     match_df = build_match_features(team_features, matches)
-    has_xg = match_df["home_xg_for_avg"].notna() & match_df["away_xg_for_avg"].notna()
+    premium_df = match_df[has_xg(match_df)].copy()
     variants: Variants = {"base": (match_df, BASE_FEATURES)}
-    if has_xg.sum() > MIN_PREMIUM_ROWS:
-        variants["premium"] = (match_df[has_xg].copy(), PREMIUM_FEATURES)
+    if len(premium_df) > MIN_PREMIUM_ROWS:
+        variants["premium"] = (premium_df, PREMIUM_FEATURES)
     return variants
 
 

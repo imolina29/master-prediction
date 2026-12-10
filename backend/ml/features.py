@@ -112,6 +112,17 @@ def build_match_features(team_features: pd.DataFrame, matches: pd.DataFrame) -> 
     return merged
 
 
+XG_REQUIRED = ("home_xg_for_avg", "away_xg_for_avg")
+
+
+def has_xg(df: pd.DataFrame) -> pd.Series:
+    """Rows carrying xG for both teams: the only rows the premium model is fit for."""
+    present = pd.Series(True, index=df.index)
+    for col in XG_REQUIRED:
+        present &= df[col].notna() if col in df.columns else False
+    return present
+
+
 def _add_targets(df: pd.DataFrame) -> pd.DataFrame:
     """Targets come from the final score; an unplayed match has none (NaN), never 0."""
     home, away = df["ft_home_goals"], df["ft_away_goals"]
