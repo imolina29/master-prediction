@@ -290,6 +290,31 @@ def test_evaluate_fold_can_keep_rows_with_nan_features():
     assert kept["n_test"] == len(test)
 
 
+def test_walk_forward_backtest_keeps_other_models_in_output_file(tmp_path):
+    out = tmp_path / "bt.json"
+    out.write_text(json.dumps({"premium_btts": {"folds": []}}))
+    walk_forward_backtest(_make_multiyear_data(), "over25", "base", BASE_FEATURES, out)
+    assert set(json.loads(out.read_text())) == {"premium_btts", "base_over25"}
+
+
+def test_walk_forward_backtest_skips_folds_with_too_few_test_rows():
+    df = _make_multiyear_data()
+    df = pd.concat([df, df.iloc[[0]].assign(match_date=pd.Timestamp("2026-08-01"))])
+    results = walk_forward_backtest(df, "over25", "base", BASE_FEATURES)
+    seasons = [f["test_season"] for f in results["folds"]]
+    assert "2026/27" not in seasons
+    assert "2025/26" not in seasons  # no rows at all
+    assert results["mean_accuracy"] == pytest.approx(
+        round(np.mean([f["accuracy"] for f in results["folds"]]), 4)
+    )
+    assert "mean_roi_pct" not in results  # binary targets have no ROI
+
+
+def test_walk_forward_backtest_with_no_usable_fold_reports_no_means():
+    df = _make_multiyear_data(n_per_year=5)
+    assert walk_forward_backtest(df, "over25", "base", BASE_FEATURES) == {"folds": []}
+
+
 def test_walk_forward_backtest_passes_nan_flag_to_folds():
     df = _make_multiyear_data()
     df.loc[df.index % 3 == 0, BASE_FEATURES[0]] = np.nan

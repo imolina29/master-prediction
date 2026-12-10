@@ -256,30 +256,31 @@ def walk_forward_backtest(
         folds_results.append(fold_metrics)
         logger.info("Fold %d (%s): accuracy=%.3f", i, fold.label, fold_metrics["accuracy"])
 
-    result = {"folds": folds_results}
-    if folds_results:
-        result["mean_accuracy"] = round(float(np.mean([f["accuracy"] for f in folds_results])), 4)
-        result["mean_log_loss"] = round(float(np.mean([f["log_loss"] for f in folds_results])), 4)
-        if all("roi_pct" in f for f in folds_results):
-            result["mean_roi_pct"] = round(float(np.mean([f["roi_pct"] for f in folds_results])), 2)
-            result["mean_max_drawdown"] = round(
-                float(np.mean([f["max_drawdown"] for f in folds_results])), 4
-            )
-            result["mean_max_losing_streak"] = round(
-                float(np.mean([f["max_losing_streak"] for f in folds_results])), 2
-            )
-            result["mean_kelly_roi_pct"] = round(
-                float(np.mean([f["kelly_roi_pct"] for f in folds_results])), 2
-            )
-
+    result = {"folds": folds_results, **_summarize(folds_results)}
     if output_path:
-        existing = {}
-        if output_path.exists():
-            with open(output_path) as f:
-                existing = json.load(f)
-        existing[f"{variant}_{target}"] = result
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(output_path, "w") as f:
-            json.dump(existing, f, indent=2)
-
+        _merge_into_json(output_path, f"{variant}_{target}", result)
     return result
+
+
+# Fold metric -> decimals of its cross-fold mean. ROI means need every fold to have ROI.
+_MEAN_DECIMALS = {"accuracy": 4, "log_loss": 4}
+_ROI_MEAN_DECIMALS = {"roi_pct": 2, "max_drawdown": 4, "max_losing_streak": 2, "kelly_roi_pct": 2}
+
+
+def _summarize(folds: list[dict]) -> dict:
+    if not folds:
+        return {}
+    decimals = dict(_MEAN_DECIMALS)
+    if all("roi_pct" in f for f in folds):
+        decimals.update(_ROI_MEAN_DECIMALS)
+    return {
+        f"mean_{key}": round(float(np.mean([f[key] for f in folds])), places)
+        for key, places in decimals.items()
+    }
+
+
+def _merge_into_json(path: Path, key: str, value: dict) -> None:
+    existing = json.loads(path.read_text()) if path.exists() else {}
+    existing[key] = value
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(existing, indent=2))
