@@ -106,13 +106,18 @@ def build_match_features(team_features: pd.DataFrame, matches: pd.DataFrame) -> 
     merged["elo_diff"] = merged["home_elo"] - merged["away_elo"]
     merged["league_pos_diff"] = merged["home_league_pos"] - merged["away_league_pos"]
 
-    merged["target_1x2"] = merged["ft_result"].map(RESULT_MAP)
-    merged["target_over25"] = ((merged["ft_home_goals"] + merged["ft_away_goals"]) > 2.5).astype(
-        int
-    )
-    merged["target_btts"] = ((merged["ft_home_goals"] > 0) & (merged["ft_away_goals"] > 0)).astype(
-        int
-    )
+    merged = _add_targets(merged)
 
     logger.info("Built %d match-level feature rows", len(merged))
     return merged
+
+
+def _add_targets(df: pd.DataFrame) -> pd.DataFrame:
+    """Targets come from the final score; an unplayed match has none (NaN), never 0."""
+    home, away = df["ft_home_goals"], df["ft_away_goals"]
+    played = home.notna() & away.notna()
+    return df.assign(
+        target_1x2=df["ft_result"].map(RESULT_MAP),
+        target_over25=((home + away) > 2.5).astype(float).where(played),
+        target_btts=((home > 0) & (away > 0)).astype(float).where(played),
+    )

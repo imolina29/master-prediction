@@ -324,3 +324,12 @@ def test_league_pos_diff():
     row = result.iloc[0]
     expected = row["home_league_pos"] - row["away_league_pos"]
     assert row["league_pos_diff"] == pytest.approx(expected)
+
+
+def test_unplayed_fixture_has_no_targets():
+    matches = _make_matches_df()
+    matches.loc[1, ["ft_home_goals", "ft_away_goals", "ft_result"]] = None
+    result = build_match_features(_make_team_features(), matches)
+    row = result[result["home_team"] == "Chelsea"].iloc[0]
+    for target in ("target_1x2", "target_over25", "target_btts"):
+        assert pd.isna(row[target]), target
