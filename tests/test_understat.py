@@ -1,11 +1,14 @@
+from datetime import date
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from backend.etl.understat import (
     LEAGUE_MAP,
+    current_understat_season,
     fetch_league_season,
     parse_matches,
+    scrape_all,
 )
 
 SAMPLE_API_RESPONSE = {
@@ -118,3 +121,32 @@ def test_fetch_league_season_html_body_raises():
     with patch("backend.etl.understat.get_with_retry", return_value=mock_response):
         with pytest.raises(ValueError, match="respuesta vacía o no-JSON"):
             fetch_league_season("EPL", 2024)
+
+
+@pytest.mark.parametrize(
+    "today, expected",
+    [
+        (date(2026, 12, 10), 2026),
+        (date(2026, 6, 30), 2025),
+        (date(2026, 7, 1), 2026),
+    ],
+)
+def test_current_understat_season_keys_by_start_year(today, expected):
+    assert current_understat_season(today) == expected
+
+
+def test_scrape_all_reports_failed_league_seasons():
+    def fake_fetch(league, season):
+        if league == "EPL" and season == 2026:
+            raise ValueError("blocked")
+        return SAMPLE_API_RESPONSE
+
+    with (
+        patch("backend.etl.understat.fetch_league_season", side_effect=fake_fetch),
+        patch("backend.etl.understat.load_xg_records", side_effect=lambda r, n: len(r)),
+        patch("backend.etl.understat.time.sleep"),
+    ):
+        result = scrape_all(start_season=2025, end_season=2026)
+
+    assert result["failed"] == [("EPL", 2026)]
+    assert result["loaded"] == 2 * 9  # 9 successful league-seasons x 2 matches each

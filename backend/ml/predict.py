@@ -27,8 +27,18 @@ def _load_model(variant: str, target: str, models_dir: Path | None = None):
     return _model_cache[key]
 
 
-def select_variant(division: str) -> str:
-    return "premium" if division in PREMIUM_LEAGUES else "base"
+XG_REQUIRED = ("home_xg_for_avg", "away_xg_for_avg")
+
+
+def select_variant(division: str, feature_row: pd.DataFrame) -> str:
+    """Premium only for top leagues whose row actually carries xG for both teams.
+
+    The premium model is trained with xG; feeding it all-NaN xG degrades it.
+    """
+    if division not in PREMIUM_LEAGUES:
+        return "base"
+    has_xg = all(c in feature_row.columns and feature_row[c].notna().all() for c in XG_REQUIRED)
+    return "premium" if has_xg else "base"
 
 
 def classify_confidence(max_prob: float) -> str:
@@ -69,7 +79,7 @@ def predict_upcoming(
     division: str,
     models_dir: Path | None = None,
 ) -> dict:
-    variant = select_variant(division)
+    variant = select_variant(division, feature_row)
     result = {"model_variant": variant}
 
     preds_1x2 = predict_match(feature_row, "1x2", variant, models_dir)

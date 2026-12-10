@@ -1,5 +1,6 @@
 import logging
 import time
+from datetime import date
 from typing import Any
 
 from backend.db.client import get_supabase
@@ -18,6 +19,12 @@ LEAGUE_MAP = {
 
 UNDERSTAT_BASE = "https://understat.com"
 REQUEST_DELAY = 1.5
+SEASON_START_MONTH = 7
+
+
+def current_understat_season(today: date) -> int:
+    """Understat keys a season by its start year (2026/27 -> 2026)."""
+    return today.year if today.month >= SEASON_START_MONTH else today.year - 1
 
 
 def fetch_league_season(league: str, season: int) -> dict[str, Any]:
@@ -87,6 +94,7 @@ def scrape_all(
 ) -> dict:
     normalizer = TeamNormalizer()
     all_records: list[dict] = []
+    failed: list[tuple[str, int]] = []
 
     for league, division in LEAGUE_MAP.items():
         for season in range(start_season, end_season + 1):
@@ -98,7 +106,8 @@ def scrape_all(
                 logger.info("  Got %d matches", len(matches))
             except Exception:
                 logger.exception("  Failed %s %d", league, season)
+                failed.append((league, season))
             time.sleep(REQUEST_DELAY)
 
     loaded = load_xg_records(all_records, normalizer.normalize)
-    return {"scraped": len(all_records), "loaded": loaded}
+    return {"scraped": len(all_records), "loaded": loaded, "failed": failed}
