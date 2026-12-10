@@ -12,6 +12,7 @@ from nicegui import app, ui
 
 from backend.api.chat import router as chat_router
 from backend.api.performance import router as perf_router
+from backend.api.public.router import router as public_router
 from webapp.theme import CSS, SIDEBAR_ICONS, render_footer
 
 logger = logging.getLogger(__name__)
@@ -433,9 +434,6 @@ app.add_static_files("/static", str(Path(__file__).parent / "static"))
 
 app.include_router(chat_router)
 app.include_router(perf_router)
-
-from backend.api.public.router import router as public_router
-
 app.include_router(public_router)
 
 APP_VERSION = "2.2.0-security"
