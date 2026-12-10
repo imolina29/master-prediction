@@ -69,6 +69,18 @@ def _compute_max_streak(results: list[bool], target: bool) -> int:
     return max_streak
 
 
+def _valid_rows(df: pd.DataFrame, label: str, feature_cols: list[str]) -> pd.DataFrame:
+    mask = df[label].notna() & df[feature_cols].notna().all(axis=1)
+    return df[mask]
+
+
+def temporal_holdout(df: pd.DataFrame, frac: float = 0.1) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Split df by date: the latest ~frac of matches (whole days) become the holdout."""
+    ordered = df.sort_values("match_date", kind="stable")
+    cutoff = ordered["match_date"].iloc[int(len(ordered) * (1 - frac))]
+    return ordered[ordered["match_date"] < cutoff], ordered[ordered["match_date"] >= cutoff]
+
+
 def evaluate_fold(
     train_df: pd.DataFrame,
     test_df: pd.DataFrame,
@@ -78,21 +90,21 @@ def evaluate_fold(
     target_cfg = TARGETS[target]
     params = {**BASE_PARAMS, **target_cfg}
 
-    x_train = train_df[feature_cols].copy()
-    y_train = train_df[f"target_{target}"].copy()
-    valid_train = y_train.notna() & x_train.notna().all(axis=1)
-    x_train = x_train[valid_train]
-    y_train = y_train[valid_train].astype(int)
-
-    x_test = test_df[feature_cols].copy()
-    y_test = test_df[f"target_{target}"].copy()
-    valid_test = y_test.notna() & x_test.notna().all(axis=1)
-    x_test = x_test[valid_test]
-    y_test = y_test[valid_test].astype(int)
+    label = f"target_{target}"
+    train = _valid_rows(train_df, label, feature_cols)
+    test = _valid_rows(test_df, label, feature_cols)
+    fit, early = temporal_holdout(train)
 
     model = XGBClassifier(**params, early_stopping_rounds=20)
-    model.fit(x_train, y_train, eval_set=[(x_test, y_test)], verbose=False)
+    model.fit(
+        fit[feature_cols],
+        fit[label].astype(int),
+        eval_set=[(early[feature_cols], early[label].astype(int))],
+        verbose=False,
+    )
 
+    x_test = test[feature_cols]
+    y_test = test[label].astype(int)
     y_pred = model.predict(x_test)
     y_proba = model.predict_proba(x_test)
 
@@ -100,16 +112,15 @@ def evaluate_fold(
         "accuracy": float(accuracy_score(y_test, y_pred)),
         "log_loss": float(log_loss(y_test, y_proba)),
         "n_test": int(len(y_test)),
-        "n_train": int(len(y_train)),
+        "n_train": int(len(train)),
+        "n_early_stop": int(len(early)),
     }
 
     if target != "1x2":
         metrics["brier_score"] = float(brier_score_loss(y_test, y_proba[:, 1]))
 
     if target == "1x2" and "odd_home" in test_df.columns:
-        odds_df = test_df.loc[valid_test, ["odd_home", "odd_draw", "odd_away"]].reset_index(
-            drop=True
-        )
+        odds_df = test[["odd_home", "odd_draw", "odd_away"]].reset_index(drop=True)
         roi = simulate_roi(y_proba, y_test.values, odds_df)
         metrics.update(roi)
 
