@@ -65,18 +65,8 @@ def build_match_features(team_features: pd.DataFrame, matches: pd.DataFrame) -> 
     team_features["match_date"] = pd.to_datetime(team_features["match_date"])
     matches["match_date"] = pd.to_datetime(matches["match_date"])
 
-    home = team_features[team_features["venue"] == "home"].copy()
-    away = team_features[team_features["venue"] == "away"].copy()
-
-    home_rename = {col: f"home_{col}" for col in _TEAM_ROLLING_COLS}
-    away_rename = {col: f"away_{col}" for col in _TEAM_ROLLING_COLS}
-    home = home.rename(columns=home_rename)
-    away = away.rename(columns=away_rename)
-
-    home_cols = ["division", "match_date", "team", "opponent"] + list(home_rename.values())
-    away_cols = ["division", "match_date", "team", "opponent"] + list(away_rename.values())
-    home = home[[c for c in home_cols if c in home.columns]]
-    away = away[[c for c in away_cols if c in away.columns]]
+    home = _venue_side(team_features, "home")
+    away = _venue_side(team_features, "away")
 
     # Join: home.team == away.opponent AND home.opponent == away.team
     # (same division + match_date)
@@ -110,6 +100,14 @@ def build_match_features(team_features: pd.DataFrame, matches: pd.DataFrame) -> 
 
     logger.info("Built %d match-level feature rows", len(merged))
     return merged
+
+
+def _venue_side(team_features: pd.DataFrame, venue: str) -> pd.DataFrame:
+    """Rows played at `venue`, rolling columns prefixed with it (home_*, away_*)."""
+    rename = {col: f"{venue}_{col}" for col in _TEAM_ROLLING_COLS}
+    side = team_features[team_features["venue"] == venue].rename(columns=rename)
+    cols = ["division", "match_date", "team", "opponent", *rename.values()]
+    return side[[c for c in cols if c in side.columns]]
 
 
 XG_REQUIRED = ("home_xg_for_avg", "away_xg_for_avg")
