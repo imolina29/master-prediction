@@ -106,10 +106,27 @@ def build_match_features(team_features: pd.DataFrame, matches: pd.DataFrame) -> 
     merged["elo_diff"] = merged["home_elo"] - merged["away_elo"]
     merged["league_pos_diff"] = merged["home_league_pos"] - merged["away_league_pos"]
 
+    merged = add_trend_features(merged)
     merged = _add_targets(merged)
 
     logger.info("Built %d match-level feature rows", len(merged))
     return merged
+
+
+def add_trend_features(df: pd.DataFrame) -> pd.DataFrame:
+    """Short (3) vs long (10) window form per side. Used by training AND serving.
+
+    form_trend = win_rate_3 - win_rate_10
+    goal_diff_trend = (scored_3 - conceded_3) - (scored_10 - conceded_10)
+    """
+    trends = {}
+    for side in ("home", "away"):
+        p = f"{side}_"
+        trends[f"{p}form_trend"] = df[f"{p}win_rate_3"] - df[f"{p}win_rate_10"]
+        trends[f"{p}goal_diff_trend"] = (
+            df[f"{p}goals_scored_avg_3"] - df[f"{p}goals_conceded_avg_3"]
+        ) - (df[f"{p}goals_scored_avg_10"] - df[f"{p}goals_conceded_avg_10"])
+    return df.assign(**trends)
 
 
 def _add_targets(df: pd.DataFrame) -> pd.DataFrame:

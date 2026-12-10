@@ -52,6 +52,10 @@ _HOME_MULTI_WINDOW = [
 _AWAY_BASE = [c.replace("home_", "away_") for c in _HOME_BASE]
 _AWAY_MULTI_WINDOW = [c.replace("home_", "away_") for c in _HOME_MULTI_WINDOW]
 
+# Derived by features.add_trend_features (training and serving). Base model only:
+# it lowered base 1x2 log_loss in the 2024/25 and 2025/26 backtests; premium did not improve.
+_TREND = ["home_form_trend", "home_goal_diff_trend", "away_form_trend", "away_goal_diff_trend"]
+
 _CONTEXT = ["home_elo", "away_elo", "elo_diff"]
 
 _MATCHDAY = ["home_rest_days", "away_rest_days"]
@@ -79,6 +83,7 @@ BASE_FEATURES = (
     + _HOME_MULTI_WINDOW
     + _AWAY_BASE
     + _AWAY_MULTI_WINDOW
+    + _TREND
     + _CONTEXT
     + _MATCHDAY
     + _STANDINGS
