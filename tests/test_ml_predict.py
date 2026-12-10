@@ -2,7 +2,13 @@ import numpy as np
 import pandas as pd
 
 from backend.ml.config import BASE_FEATURES, PREMIUM_FEATURES
-from backend.ml.predict import classify_confidence, predict_match, select_variant
+from backend.ml.predict import (
+    _model_cache,
+    classify_confidence,
+    predict_match,
+    predict_upcoming,
+    select_variant,
+)
 from backend.ml.train import train_model
 
 
@@ -39,11 +45,39 @@ def test_predict_match_binary(tmp_path):
     assert 0 <= result["prob_over25"] <= 1
 
 
-def test_select_variant():
-    assert select_variant("E0") == "premium"
-    assert select_variant("SP1") == "premium"
-    assert select_variant("E1") == "base"
-    assert select_variant("EC") == "base"
+def _row(home_xg, away_xg):
+    return pd.DataFrame([{"home_xg_for_avg": home_xg, "away_xg_for_avg": away_xg}])
+
+
+def test_select_variant_top_league_with_xg_is_premium():
+    assert select_variant("E0", _row(1.4, 1.1)) == "premium"
+    assert select_variant("SP1", _row(1.4, 1.1)) == "premium"
+
+
+def test_select_variant_top_league_without_xg_is_base():
+    assert select_variant("E0", _row(np.nan, np.nan)) == "base"
+    assert select_variant("E0", _row(1.4, np.nan)) == "base"
+    assert select_variant("E0", _row(np.nan, 1.1)) == "base"
+    assert select_variant("E0", pd.DataFrame([{"home_elo": 1500.0}])) == "base"
+
+
+def test_select_variant_non_top_league_with_xg_is_base():
+    assert select_variant("E1", _row(1.4, 1.1)) == "base"
+    assert select_variant("EC", _row(1.4, 1.1)) == "base"
+
+
+def test_predict_upcoming_top_league_without_xg_uses_base_model(tmp_path):
+    _model_cache.clear()
+    for target in ("1x2", "over25", "btts"):
+        df = _train_and_save(tmp_path, "base", target)
+    row = df[BASE_FEATURES].iloc[[0]].copy()
+    row["home_xg_for_avg"] = np.nan
+    row["away_xg_for_avg"] = np.nan
+
+    result = predict_upcoming(row, "E0", models_dir=tmp_path)
+
+    _model_cache.clear()
+    assert result["model_variant"] == "base"
 
 
 def test_classify_confidence():
