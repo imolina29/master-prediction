@@ -17,6 +17,7 @@ def _train_and_save(tmp_path, variant="base", target="1x2"):
     features = PREMIUM_FEATURES if variant == "premium" else BASE_FEATURES
     data = {col: rng.rand(200) for col in features}
     data[f"target_{target}"] = rng.choice([0, 1, 2] if target == "1x2" else [0, 1], size=200)
+    data["match_date"] = pd.date_range("2020-01-01", periods=200, freq="D")
     df = pd.DataFrame(data)
     train_model(df, target, variant, features, models_dir=tmp_path)
     return df
@@ -37,6 +38,7 @@ def test_predict_match_binary(tmp_path):
     rng = np.random.RandomState(42)
     data = {col: rng.rand(200) for col in BASE_FEATURES}
     data["target_over25"] = rng.choice([0, 1], size=200)
+    data["match_date"] = pd.date_range("2020-01-01", periods=200, freq="D")
     df = pd.DataFrame(data)
     train_model(df, "over25", "base", BASE_FEATURES, models_dir=tmp_path)
     row = df[BASE_FEATURES].iloc[[0]]
