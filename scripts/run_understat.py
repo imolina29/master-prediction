@@ -1,5 +1,6 @@
 import logging
 import sys
+from datetime import date
 
 logging.basicConfig(
     level=logging.INFO,
@@ -7,22 +8,26 @@ logging.basicConfig(
 )
 
 
-def main():
-    from backend.etl.understat import scrape_all
+def main(argv: list[str] | None = None, today: date | None = None):
+    from backend.etl import understat
 
-    current_only = "--current" in sys.argv
-    if current_only:
-        result = scrape_all(start_season=2024, end_season=2024)
+    argv = sys.argv[1:] if argv is None else argv
+    if "--current" in argv:
+        # Current and previous season: covers the summer changeover.
+        season = understat.current_understat_season(today or date.today())
+        result = understat.scrape_all(start_season=season - 1, end_season=season)
     else:
-        result = scrape_all()
+        result = understat.scrape_all()
 
     logging.info("Understat scrape result: %s", result)
-    if result["loaded"] == 0:
-        logging.warning(
-            "Understat no cargó datos (posible bloqueo temporal). "
-            "El pipeline continúa sin datos de xG actualizados."
+    if result["loaded"] == 0 or result["failed"]:
+        logging.error(
+            "Understat incompleto: %d filas cargadas, fallos en %s. "
+            "Las features xG quedarán desactualizadas.",
+            result["loaded"],
+            result["failed"],
         )
-        sys.exit(0)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

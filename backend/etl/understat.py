@@ -94,6 +94,7 @@ def scrape_all(
 ) -> dict:
     normalizer = TeamNormalizer()
     all_records: list[dict] = []
+    failed: list[tuple[str, int]] = []
 
     for league, division in LEAGUE_MAP.items():
         for season in range(start_season, end_season + 1):
@@ -105,7 +106,8 @@ def scrape_all(
                 logger.info("  Got %d matches", len(matches))
             except Exception:
                 logger.exception("  Failed %s %d", league, season)
+                failed.append((league, season))
             time.sleep(REQUEST_DELAY)
 
     loaded = load_xg_records(all_records, normalizer.normalize)
-    return {"scraped": len(all_records), "loaded": loaded}
+    return {"scraped": len(all_records), "loaded": loaded, "failed": failed}
