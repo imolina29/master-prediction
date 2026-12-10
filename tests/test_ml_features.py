@@ -2,7 +2,7 @@ import pandas as pd
 import pytest
 
 from backend.ml.config import PREMIUM_FEATURES
-from backend.ml.features import add_trend_features, build_match_features
+from backend.ml.features import build_match_features
 
 
 def _make_team_features():
@@ -333,49 +333,3 @@ def test_unplayed_fixture_has_no_targets():
     row = result[result["home_team"] == "Chelsea"].iloc[0]
     for target in ("target_1x2", "target_over25", "target_btts"):
         assert pd.isna(row[target]), target
-
-
-def test_add_trend_features_on_tiny_frame():
-    row = {}
-    for side, wr3, wr10, gs3, gc3, gs10, gc10 in (
-        ("home", 0.6, 0.4, 2.0, 1.0, 1.5, 1.0),
-        ("away", 0.0, 0.5, 0.5, 2.0, 1.0, 1.0),
-    ):
-        row |= {
-            f"{side}_win_rate_3": wr3,
-            f"{side}_win_rate_10": wr10,
-            f"{side}_goals_scored_avg_3": gs3,
-            f"{side}_goals_conceded_avg_3": gc3,
-            f"{side}_goals_scored_avg_10": gs10,
-            f"{side}_goals_conceded_avg_10": gc10,
-        }
-    out = add_trend_features(pd.DataFrame([row])).iloc[0]
-    assert out["home_form_trend"] == pytest.approx(0.2)
-    assert out["home_goal_diff_trend"] == pytest.approx(0.5)  # (2-1) - (1.5-1)
-    assert out["away_form_trend"] == pytest.approx(-0.5)
-    assert out["away_goal_diff_trend"] == pytest.approx(-1.5)  # (0.5-2) - (1-1)
-
-
-def test_add_trend_features_propagates_missing_history():
-    row = {
-        f"{side}_{col}": float("nan")
-        for side in ("home", "away")
-        for col in (
-            "win_rate_3",
-            "win_rate_10",
-            "goals_scored_avg_3",
-            "goals_conceded_avg_3",
-            "goals_scored_avg_10",
-            "goals_conceded_avg_10",
-        )
-    }
-    out = add_trend_features(pd.DataFrame([row])).iloc[0]
-    assert pd.isna(out["home_form_trend"]) and pd.isna(out["away_goal_diff_trend"])
-
-
-def test_build_match_features_has_trend_features():
-    result = build_match_features(_make_team_features(), _make_matches_df())
-    row = result[result["home_team"] == "Arsenal"].iloc[0]
-    assert row["home_form_trend"] == pytest.approx(0.7 - 0.5)
-    assert row["home_goal_diff_trend"] == pytest.approx((1.6 - 0.7) - (1.4 - 0.9))
-    assert row["away_form_trend"] == pytest.approx(0.3 - 0.4)

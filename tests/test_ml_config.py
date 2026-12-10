@@ -7,22 +7,9 @@ from backend.ml.config import (
     TARGETS,
 )
 
-TREND_FEATURES = [
-    "home_form_trend",
-    "home_goal_diff_trend",
-    "away_form_trend",
-    "away_goal_diff_trend",
-]
-
 
 def test_base_features_count():
-    assert len(BASE_FEATURES) == 50
-
-
-def test_trend_features_are_base_only():
-    # Measured: trend lowers base 1x2 log_loss in 2024/25 and 2025/26; premium not.
-    assert set(TREND_FEATURES) <= set(BASE_FEATURES)
-    assert set(TREND_FEATURES).isdisjoint(PREMIUM_FEATURES)
+    assert len(BASE_FEATURES) == 46
 
 
 def test_premium_features_count():
@@ -31,8 +18,6 @@ def test_premium_features_count():
 
 def test_premium_includes_base():
     for f in BASE_FEATURES:
-        if f in TREND_FEATURES:
-            continue
         assert f in PREMIUM_FEATURES, f"{f} missing from PREMIUM_FEATURES"
 
 
