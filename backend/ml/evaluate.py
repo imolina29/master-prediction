@@ -6,10 +6,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from sklearn.metrics import accuracy_score, brier_score_loss, log_loss
-from xgboost import XGBClassifier
 
 from backend.betting.value import remove_vig
 from backend.ml.config import BASE_PARAMS, TARGETS
+from backend.ml.train import fit_classifier, labelled_rows
 
 logger = logging.getLogger(__name__)
 
@@ -72,15 +72,6 @@ def _compute_max_streak(results: list[bool], target: bool) -> int:
 HOME, DRAW, AWAY = 0, 1, 2  # target_1x2 encoding (features.RESULT_MAP)
 
 
-def _valid_rows(
-    df: pd.DataFrame, label: str, feature_cols: list[str], drop_nan_features: bool
-) -> pd.DataFrame:
-    mask = df[label].notna()
-    if drop_nan_features:
-        mask &= df[feature_cols].notna().all(axis=1)
-    return df[mask]
-
-
 def baseline_accuracies(test: pd.DataFrame) -> dict:
     """Accuracy of two naive 1x2 pickers: always home, and home iff elo_diff > 0."""
     actual = test["target_1x2"].to_numpy()
@@ -112,36 +103,17 @@ def _outcome_metrics(test: pd.DataFrame, y_pred: np.ndarray, y_proba: np.ndarray
     return metrics
 
 
-def temporal_holdout(df: pd.DataFrame, frac: float = 0.1) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Split df by date: the latest ~frac of matches (whole days) become the holdout."""
-    ordered = df.sort_values("match_date", kind="stable")
-    cutoff = ordered["match_date"].iloc[int(len(ordered) * (1 - frac))]
-    return ordered[ordered["match_date"] < cutoff], ordered[ordered["match_date"] >= cutoff]
-
-
 def evaluate_fold(
     train_df: pd.DataFrame,
     test_df: pd.DataFrame,
     target: str,
     feature_cols: list[str],
-    drop_nan_features: bool = True,
 ) -> dict:
-    target_cfg = TARGETS[target]
-    params = {**BASE_PARAMS, **target_cfg}
-
+    params = {**BASE_PARAMS, **TARGETS[target]}
     label = f"target_{target}"
-    train = _valid_rows(train_df, label, feature_cols, drop_nan_features)
-    test = _valid_rows(test_df, label, feature_cols, drop_nan_features)
-    test = test.assign(**{label: test[label].astype(int)})
-    fit, early = temporal_holdout(train)
-
-    model = XGBClassifier(**params, early_stopping_rounds=20)
-    model.fit(
-        fit[feature_cols],
-        fit[label].astype(int),
-        eval_set=[(early[feature_cols], early[label].astype(int))],
-        verbose=False,
-    )
+    train = labelled_rows(train_df, target)
+    test = labelled_rows(test_df, target)
+    model = fit_classifier(train, target, feature_cols, params)
 
     x_test = test[feature_cols]
     y_test = test[label]
@@ -153,7 +125,6 @@ def evaluate_fold(
         "log_loss": float(log_loss(y_test, y_proba)),
         "n_test": int(len(y_test)),
         "n_train": int(len(train)),
-        "n_early_stop": int(len(early)),
     }
 
     if "division" in test.columns:
@@ -236,7 +207,6 @@ def walk_forward_backtest(
     variant: str,
     feature_cols: list[str],
     output_path: Path | None = None,
-    drop_nan_features: bool = True,
 ) -> dict:
     df = df.copy()
     df["match_date"] = pd.to_datetime(df["match_date"])
@@ -249,7 +219,7 @@ def walk_forward_backtest(
             logger.warning("Fold %d skipped: train=%d, test=%d", i, len(train), len(test))
             continue
 
-        fold_metrics = evaluate_fold(train, test, target, feature_cols, drop_nan_features)
+        fold_metrics = evaluate_fold(train, test, target, feature_cols)
         fold_metrics["fold"] = i
         fold_metrics["train_end"] = fold.train_end.strftime("%Y-%m-%d")
         fold_metrics["test_season"] = fold.label
