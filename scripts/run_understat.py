@@ -10,11 +10,13 @@ logging.basicConfig(
 
 def main(argv: list[str] | None = None, today: date | None = None):
     from backend.etl import understat
+    from backend.seasons import season_start_year
 
     argv = sys.argv[1:] if argv is None else argv
     if "--current" in argv:
         # Current and previous season: covers the summer changeover.
-        season = understat.current_understat_season(today or date.today())
+        # Understat keys a season by its start year, like season_start_year.
+        season = season_start_year(today or date.today())
         result = understat.scrape_all(start_season=season - 1, end_season=season)
     else:
         result = understat.scrape_all()

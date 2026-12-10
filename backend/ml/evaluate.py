@@ -10,6 +10,7 @@ from sklearn.metrics import accuracy_score, brier_score_loss, log_loss
 from backend.betting.value import remove_vig
 from backend.ml.config import BASE_PARAMS, TARGETS
 from backend.ml.train import fit_classifier, labelled_rows
+from backend.seasons import SEASON_START_MONTH, season_start_year
 
 logger = logging.getLogger(__name__)
 
@@ -24,19 +25,14 @@ class Fold:
     test_end: pd.Timestamp
 
 
-def _season_start_year(date: pd.Timestamp) -> int:
-    """A season runs Jul 1 -> Jun 30 and is named by the year it starts."""
-    return date.year if date.month >= 7 else date.year - 1
-
-
 def season_folds(df: pd.DataFrame, first_test_season: int = 2019) -> list[Fold]:
     """One fold per season from first_test_season up to the latest season present in df."""
-    last_season = _season_start_year(pd.to_datetime(df["match_date"]).max())
+    last_season = season_start_year(pd.to_datetime(df["match_date"]).max())
     folds = []
     for year in range(first_test_season, last_season + 1):
-        start = pd.Timestamp(year, 7, 1)
+        start = pd.Timestamp(year, SEASON_START_MONTH, 1)
         label = f"{year}/{(year + 1) % 100:02d}"
-        folds.append(Fold(label, start, start, pd.Timestamp(year + 1, 7, 1)))
+        folds.append(Fold(label, start, start, pd.Timestamp(year + 1, SEASON_START_MONTH, 1)))
     return folds
 
 

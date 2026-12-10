@@ -1,6 +1,5 @@
 import logging
 import time
-from datetime import date
 from typing import Any
 
 from backend.db.client import get_supabase
@@ -19,12 +18,6 @@ LEAGUE_MAP = {
 
 UNDERSTAT_BASE = "https://understat.com"
 REQUEST_DELAY = 1.5
-SEASON_START_MONTH = 7
-
-
-def current_understat_season(today: date) -> int:
-    """Understat keys a season by its start year (2026/27 -> 2026)."""
-    return today.year if today.month >= SEASON_START_MONTH else today.year - 1
 
 
 def fetch_league_season(league: str, season: int) -> dict[str, Any]:
