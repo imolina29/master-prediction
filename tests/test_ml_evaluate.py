@@ -8,6 +8,8 @@ from backend.ml.config import BASE_FEATURES
 from backend.ml.evaluate import (
     _compute_drawdown,
     _compute_max_streak,
+    accuracy_by_division,
+    baseline_accuracies,
     evaluate_fold,
     season_folds,
     simulate_roi,
@@ -244,6 +246,55 @@ def test_evaluate_fold_early_stopping_never_sees_test_rows(monkeypatch):
     assert seen["eval_index"]
     assert seen["eval_index"] <= set(train.index)
     assert seen["eval_index"].isdisjoint(set(test.index))
+
+
+def test_baseline_accuracies_on_tiny_frame():
+    test = pd.DataFrame({"target_1x2": [0, 1, 2, 2], "elo_diff": [1.0, 1.0, -2.0, -3.0]})
+    # always-home predicts H everywhere -> 1/4; ELO picks H,H,A,A -> 3/4
+    assert baseline_accuracies(test) == {"always_home": 0.25, "elo_only": 0.75}
+
+
+def test_baseline_elo_only_picks_away_when_elo_diff_is_zero():
+    test = pd.DataFrame({"target_1x2": [2], "elo_diff": [0.0]})
+    assert baseline_accuracies(test)["elo_only"] == 1.0
+
+
+def test_accuracy_by_division():
+    test = pd.DataFrame({"division": ["E0", "E0", "SP1"]})
+    y_true = np.array([0, 1, 2])
+    y_pred = np.array([0, 0, 2])
+    assert accuracy_by_division(test, y_true, y_pred) == {"E0": 0.5, "SP1": 1.0}
+
+
+def test_evaluate_fold_1x2_reports_draw_share_division_and_baselines():
+    df = _make_multiyear_data()
+    df.loc[df.index % 2 == 0, "division"] = "SP1"
+    train = df[df["match_date"] < "2023-07-01"]
+    test = df[(df["match_date"] >= "2023-07-01") & (df["match_date"] < "2024-07-01")]
+    metrics = evaluate_fold(train, test, "1x2", BASE_FEATURES)
+    assert 0.0 <= metrics["draw_pct"] <= 1.0
+    assert set(metrics["accuracy_by_division"]) == {"E0", "SP1"}
+    assert metrics["baseline_always_home"] == pytest.approx((test["target_1x2"] == 0).mean())
+    assert "baseline_elo_only" in metrics
+    assert "roi_pct" in metrics
+
+
+def test_evaluate_fold_can_keep_rows_with_nan_features():
+    df = _make_multiyear_data()
+    df.loc[df.index % 3 == 0, BASE_FEATURES[0]] = np.nan
+    train = df[df["match_date"] < "2023-07-01"]
+    test = df[(df["match_date"] >= "2023-07-01") & (df["match_date"] < "2024-07-01")]
+    dropped = evaluate_fold(train, test, "1x2", BASE_FEATURES)
+    kept = evaluate_fold(train, test, "1x2", BASE_FEATURES, drop_nan_features=False)
+    assert dropped["n_test"] < len(test)
+    assert kept["n_test"] == len(test)
+
+
+def test_walk_forward_backtest_passes_nan_flag_to_folds():
+    df = _make_multiyear_data()
+    df.loc[df.index % 3 == 0, BASE_FEATURES[0]] = np.nan
+    results = walk_forward_backtest(df, "over25", "base", BASE_FEATURES, drop_nan_features=False)
+    assert sum(f["n_test"] for f in results["folds"]) == (df["match_date"] >= "2019-07-01").sum()
 
 
 def test_walk_forward_backtest_folds_follow_the_data():

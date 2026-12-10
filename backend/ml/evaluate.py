@@ -69,9 +69,47 @@ def _compute_max_streak(results: list[bool], target: bool) -> int:
     return max_streak
 
 
-def _valid_rows(df: pd.DataFrame, label: str, feature_cols: list[str]) -> pd.DataFrame:
-    mask = df[label].notna() & df[feature_cols].notna().all(axis=1)
+HOME, DRAW, AWAY = 0, 1, 2  # target_1x2 encoding (features.RESULT_MAP)
+
+
+def _valid_rows(
+    df: pd.DataFrame, label: str, feature_cols: list[str], drop_nan_features: bool
+) -> pd.DataFrame:
+    mask = df[label].notna()
+    if drop_nan_features:
+        mask &= df[feature_cols].notna().all(axis=1)
     return df[mask]
+
+
+def baseline_accuracies(test: pd.DataFrame) -> dict:
+    """Accuracy of two naive 1x2 pickers: always home, and home iff elo_diff > 0."""
+    actual = test["target_1x2"].to_numpy()
+    elo_pick = np.where(test["elo_diff"].to_numpy() > 0, HOME, AWAY)
+    return {
+        "always_home": float(np.mean(actual == HOME)),
+        "elo_only": float(np.mean(actual == elo_pick)),
+    }
+
+
+def accuracy_by_division(
+    test: pd.DataFrame, y_true: np.ndarray, y_pred: np.ndarray
+) -> dict[str, float]:
+    hits = pd.Series(np.asarray(y_true) == np.asarray(y_pred), index=test.index)
+    return {div: float(v) for div, v in hits.groupby(test["division"]).mean().items()}
+
+
+def _outcome_metrics(test: pd.DataFrame, y_pred: np.ndarray, y_proba: np.ndarray) -> dict:
+    """1x2-only report: share of draws predicted, naive baselines and betting ROI."""
+    baselines = baseline_accuracies(test)
+    metrics = {
+        "draw_pct": float(np.mean(y_pred == DRAW)),
+        "baseline_always_home": baselines["always_home"],
+        "baseline_elo_only": baselines["elo_only"],
+    }
+    if "odd_home" in test.columns:
+        odds_df = test[["odd_home", "odd_draw", "odd_away"]].reset_index(drop=True)
+        metrics.update(simulate_roi(y_proba, test["target_1x2"].to_numpy(), odds_df))
+    return metrics
 
 
 def temporal_holdout(df: pd.DataFrame, frac: float = 0.1) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -86,13 +124,15 @@ def evaluate_fold(
     test_df: pd.DataFrame,
     target: str,
     feature_cols: list[str],
+    drop_nan_features: bool = True,
 ) -> dict:
     target_cfg = TARGETS[target]
     params = {**BASE_PARAMS, **target_cfg}
 
     label = f"target_{target}"
-    train = _valid_rows(train_df, label, feature_cols)
-    test = _valid_rows(test_df, label, feature_cols)
+    train = _valid_rows(train_df, label, feature_cols, drop_nan_features)
+    test = _valid_rows(test_df, label, feature_cols, drop_nan_features)
+    test = test.assign(**{label: test[label].astype(int)})
     fit, early = temporal_holdout(train)
 
     model = XGBClassifier(**params, early_stopping_rounds=20)
@@ -104,7 +144,7 @@ def evaluate_fold(
     )
 
     x_test = test[feature_cols]
-    y_test = test[label].astype(int)
+    y_test = test[label]
     y_pred = model.predict(x_test)
     y_proba = model.predict_proba(x_test)
 
@@ -116,13 +156,13 @@ def evaluate_fold(
         "n_early_stop": int(len(early)),
     }
 
-    if target != "1x2":
-        metrics["brier_score"] = float(brier_score_loss(y_test, y_proba[:, 1]))
+    if "division" in test.columns:
+        metrics["accuracy_by_division"] = accuracy_by_division(test, y_test, y_pred)
 
-    if target == "1x2" and "odd_home" in test_df.columns:
-        odds_df = test[["odd_home", "odd_draw", "odd_away"]].reset_index(drop=True)
-        roi = simulate_roi(y_proba, y_test.values, odds_df)
-        metrics.update(roi)
+    if target == "1x2":
+        metrics.update(_outcome_metrics(test, y_pred, y_proba))
+    else:
+        metrics["brier_score"] = float(brier_score_loss(y_test, y_proba[:, 1]))
 
     return metrics
 
@@ -196,6 +236,7 @@ def walk_forward_backtest(
     variant: str,
     feature_cols: list[str],
     output_path: Path | None = None,
+    drop_nan_features: bool = True,
 ) -> dict:
     df = df.copy()
     df["match_date"] = pd.to_datetime(df["match_date"])
@@ -208,7 +249,7 @@ def walk_forward_backtest(
             logger.warning("Fold %d skipped: train=%d, test=%d", i, len(train), len(test))
             continue
 
-        fold_metrics = evaluate_fold(train, test, target, feature_cols)
+        fold_metrics = evaluate_fold(train, test, target, feature_cols, drop_nan_features)
         fold_metrics["fold"] = i
         fold_metrics["train_end"] = fold.train_end.strftime("%Y-%m-%d")
         fold_metrics["test_season"] = fold.label
