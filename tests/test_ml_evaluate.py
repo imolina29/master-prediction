@@ -73,6 +73,53 @@ def test_simulate_roi():
     assert isinstance(result["roi_pct"], float)
 
 
+def test_simulate_roi_pins_hand_sized_outputs():
+    """Rows 5 (missing home odd) and 6 (odd of 1.0) bet only on the valid odds."""
+    probs = np.array(
+        [
+            [0.60, 0.20, 0.20],
+            [0.30, 0.30, 0.40],
+            [0.20, 0.50, 0.30],
+            [0.70, 0.10, 0.20],
+            [0.10, 0.20, 0.70],
+            [0.45, 0.35, 0.20],
+        ]
+    )
+    actuals = np.array([0, 2, 1, 1, 2, 0])
+    odds = pd.DataFrame(
+        {
+            "odd_home": [2.0, 3.0, 5.0, 1.8, np.nan, 1.0],
+            "odd_draw": [3.5, 3.2, 2.0, 3.6, 3.4, 3.0],
+            "odd_away": [4.0, 2.5, 3.5, 4.5, 2.2, 4.0],
+        }
+    )
+    result = simulate_roi(probs, actuals, odds, threshold=0.05)
+    assert result["roi_pct"] == 40.0
+    assert result["n_bets"] == 3
+    assert result["max_drawdown"] == 1.0
+    assert result["max_losing_streak"] == 1
+    assert result["profit_curve"] == pytest.approx([1.0, 0.0, 1.2])
+    assert result["kelly_roi_pct"] == -0.4
+
+
+def test_simulate_roi_pins_outputs_on_a_seeded_season():
+    rng = np.random.default_rng(7)
+    n = 500
+    probs = rng.dirichlet([2, 1.5, 2], n)
+    actuals = rng.integers(0, 3, n)
+    odds = pd.DataFrame(rng.uniform(1.2, 6, (n, 3)), columns=["odd_home", "odd_draw", "odd_away"])
+    odds.iloc[::17, 1] = np.nan
+    odds.iloc[::23, 0] = 0.9
+    result = simulate_roi(probs, actuals, odds)
+    assert result["roi_pct"] == 32.84
+    assert result["n_bets"] == 468
+    assert result["max_drawdown"] == 16.8124
+    assert result["max_losing_streak"] == 11
+    assert result["kelly_roi_pct"] == 235.73
+    assert len(result["profit_curve"]) == 468
+    assert sum(result["profit_curve"]) == pytest.approx(38986.11894943532)
+
+
 def test_walk_forward_backtest_returns_all_folds(tmp_path):
     df = _make_multiyear_data()
     results = walk_forward_backtest(
