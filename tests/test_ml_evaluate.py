@@ -271,6 +271,18 @@ def test_baseline_elo_only_picks_away_when_elo_diff_is_zero():
     assert baseline_accuracies(test)["elo_only"] == 1.0
 
 
+def test_baseline_elo_only_ignores_rows_without_elo():
+    test = pd.DataFrame({"target_1x2": [0, 0, 2], "elo_diff": [np.nan, np.nan, -5.0]})
+    result = baseline_accuracies(test)
+    assert result["elo_only"] == 1.0
+    assert result["always_home"] == pytest.approx(2 / 3)
+
+
+def test_baseline_elo_only_is_none_when_no_row_has_elo():
+    test = pd.DataFrame({"target_1x2": [2], "elo_diff": [np.nan]})
+    assert baseline_accuracies(test)["elo_only"] is None
+
+
 def test_accuracy_by_division():
     test = pd.DataFrame({"division": ["E0", "E0", "SP1"]})
     y_true = np.array([0, 1, 2])

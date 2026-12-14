@@ -69,12 +69,17 @@ HOME, DRAW, AWAY = 0, 1, 2  # target_1x2 encoding (features.RESULT_MAP)
 
 
 def baseline_accuracies(test: pd.DataFrame) -> dict:
-    """Accuracy of two naive 1x2 pickers: always home, and home iff elo_diff > 0."""
+    """Accuracy of two naive 1x2 pickers: always home, and home iff elo_diff > 0.
+
+    The ELO picker abstains where elo_diff is unknown (None if it never picks).
+    """
     actual = test["target_1x2"].to_numpy()
-    elo_pick = np.where(test["elo_diff"].to_numpy() > 0, HOME, AWAY)
+    elo_diff = test["elo_diff"].to_numpy(dtype=float)
+    known = ~np.isnan(elo_diff)
+    elo_pick = np.where(elo_diff[known] > 0, HOME, AWAY)
     return {
         "always_home": float(np.mean(actual == HOME)),
-        "elo_only": float(np.mean(actual == elo_pick)),
+        "elo_only": float(np.mean(actual[known] == elo_pick)) if known.any() else None,
     }
 
 
