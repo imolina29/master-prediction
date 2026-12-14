@@ -1,6 +1,7 @@
 import json
 import logging
 from dataclasses import dataclass
+from itertools import accumulate
 from pathlib import Path
 
 import numpy as np
@@ -99,7 +100,7 @@ def _outcome_metrics(test: pd.DataFrame, y_pred: np.ndarray, y_proba: np.ndarray
         "baseline_elo_only": baselines["elo_only"],
     }
     if "odd_home" in test.columns:
-        odds_df = test[["odd_home", "odd_draw", "odd_away"]].reset_index(drop=True)
+        odds_df = test[ODD_COLS].reset_index(drop=True)
         metrics.update(simulate_roi(y_proba, test["target_1x2"].to_numpy(), odds_df))
     return metrics
 
@@ -139,66 +140,71 @@ def evaluate_fold(
     return metrics
 
 
+ODD_COLS = ["odd_home", "odd_draw", "odd_away"]  # in target_1x2 order
+
+
+def _usable_odd(odd) -> bool:
+    return not pd.isna(odd) and odd > 1.0
+
+
+def _fair_market(row_odds: pd.Series) -> list[tuple[int, float, float]]:
+    """(outcome, odd, vig-free probability) per usable odd; none if fewer than two."""
+    valid = [
+        (cls_idx, row_odds[col])
+        for cls_idx, col in enumerate(ODD_COLS)
+        if _usable_odd(row_odds[col])
+    ]
+    if len(valid) < 2:
+        return []
+    fair = remove_vig([odd for _, odd in valid])
+    return [(cls_idx, odd, p) for (cls_idx, odd), p in zip(valid, fair)]
+
+
+def _value_bets(
+    probs: np.ndarray, actuals: np.ndarray, odds: pd.DataFrame, threshold: float
+) -> list[tuple[float, float, bool]]:
+    """(odd, edge, won) for every outcome the model rates > threshold above the fair price."""
+    bets = []
+    for i in range(len(actuals)):
+        for cls_idx, odd, implied in _fair_market(odds.iloc[i]):
+            edge = probs[i][cls_idx] - implied
+            if edge > threshold:
+                bets.append((odd, edge, actuals[i] == cls_idx))
+    return bets
+
+
+def _flat_profit_curve(bets: list[tuple[float, float, bool]]) -> list[float]:
+    """Cumulative profit of 1-unit stakes, one point per bet."""
+    return list(accumulate(odd - 1.0 if won else -1.0 for odd, _, won in bets))
+
+
+def _kelly_profit(bets: list[tuple[float, float, bool]], bankroll: float = 100.0) -> float:
+    """Profit of quarter-Kelly stakes compounding on bankroll."""
+    profit = 0.0
+    for odd, edge, won in bets:
+        stake = bankroll * max(0.0, 0.25 * (edge / (odd - 1.0)))
+        delta = stake * (odd - 1.0) if won else -stake
+        profit += delta
+        bankroll += delta
+    return profit
+
+
 def simulate_roi(
     probs: np.ndarray,
     actuals: np.ndarray,
     odds: pd.DataFrame,
     threshold: float = 0.08,
 ) -> dict:
-    total_bets = 0
-    total_profit = 0.0
-    profit_curve: list[float] = []
-    win_results: list[bool] = []
-    kelly_bankroll = 100.0
-    kelly_profit = 0.0
-
-    odd_cols = ["odd_home", "odd_draw", "odd_away"]
-    for i in range(len(actuals)):
-        row_odds = odds.iloc[i]
-        valid = [
-            (cls_idx, row_odds[col])
-            for cls_idx, col in enumerate(odd_cols)
-            if not pd.isna(row_odds[col]) and row_odds[col] > 1.0
-        ]
-        if len(valid) < 2:
-            continue
-        mkt_odds = [
-            row_odds[col] for col in odd_cols if not pd.isna(row_odds[col]) and row_odds[col] > 1.0
-        ]
-        fair_probs = remove_vig(mkt_odds)
-        fair_map = {cls_idx: fair_probs[j] for j, (cls_idx, _) in enumerate(valid)}
-        for cls_idx, odd_val in valid:
-            implied_prob = fair_map[cls_idx]
-            model_prob = probs[i][cls_idx]
-            edge = model_prob - implied_prob
-            if edge > threshold:
-                total_bets += 1
-                won = actuals[i] == cls_idx
-                win_results.append(won)
-                if won:
-                    total_profit += odd_val - 1.0
-                else:
-                    total_profit -= 1.0
-                profit_curve.append(total_profit)
-
-                kelly_f = max(0.0, 0.25 * (edge / (odd_val - 1.0)))
-                kelly_stake = kelly_bankroll * kelly_f
-                if won:
-                    kelly_profit += kelly_stake * (odd_val - 1.0)
-                    kelly_bankroll += kelly_stake * (odd_val - 1.0)
-                else:
-                    kelly_profit -= kelly_stake
-                    kelly_bankroll -= kelly_stake
-
-    roi_pct = (total_profit / total_bets * 100) if total_bets > 0 else 0.0
-    kelly_roi_pct = (kelly_profit / 100.0 * 100) if total_bets > 0 else 0.0
+    bets = _value_bets(probs, actuals, odds, threshold)
+    profit_curve = _flat_profit_curve(bets)
+    roi_pct = (profit_curve[-1] / len(bets) * 100) if bets else 0.0
     return {
         "roi_pct": round(roi_pct, 2),
-        "n_bets": total_bets,
+        "n_bets": len(bets),
         "max_drawdown": round(_compute_drawdown(profit_curve), 4),
-        "max_losing_streak": _compute_max_streak(win_results, False),
+        "max_losing_streak": _compute_max_streak([won for _, _, won in bets], False),
         "profit_curve": profit_curve,
-        "kelly_roi_pct": round(kelly_roi_pct, 2),
+        "kelly_roi_pct": round(_kelly_profit(bets) / 100.0 * 100, 2),
     }
 
 

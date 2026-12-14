@@ -8,6 +8,9 @@ from backend.ml.config import BASE_FEATURES
 from backend.ml.evaluate import (
     _compute_drawdown,
     _compute_max_streak,
+    _fair_market,
+    _kelly_profit,
+    _value_bets,
     accuracy_by_division,
     baseline_accuracies,
     evaluate_fold,
@@ -118,6 +121,28 @@ def test_simulate_roi_pins_outputs_on_a_seeded_season():
     assert result["kelly_roi_pct"] == 235.73
     assert len(result["profit_curve"]) == 468
     assert sum(result["profit_curve"]) == pytest.approx(38986.11894943532)
+
+
+def test_fair_market_drops_unusable_odds_and_removes_vig():
+    row = pd.Series({"odd_home": 2.0, "odd_draw": np.nan, "odd_away": 2.0})
+    assert _fair_market(row) == [(0, 2.0, 0.5), (2, 2.0, 0.5)]
+
+
+def test_fair_market_needs_two_usable_odds():
+    row = pd.Series({"odd_home": 2.0, "odd_draw": 1.0, "odd_away": np.nan})
+    assert _fair_market(row) == []
+
+
+def test_value_bets_keeps_outcomes_whose_edge_beats_threshold():
+    probs = np.array([[0.70, 0.10, 0.20]])
+    odds = pd.DataFrame({"odd_home": [2.0], "odd_draw": [np.nan], "odd_away": [2.0]})
+    bets = _value_bets(probs, np.array([2]), odds, threshold=0.1)
+    assert bets == [(2.0, pytest.approx(0.2), False)]
+
+
+def test_kelly_profit_compounds_a_quarter_kelly_stake():
+    # stake 100 * 0.25 * (0.2 / 1.0) = 5 -> win 5; then stake 105 * 0.05 = 5.25 -> lose
+    assert _kelly_profit([(2.0, 0.2, True), (2.0, 0.2, False)]) == pytest.approx(-0.25)
 
 
 def test_walk_forward_backtest_returns_all_folds(tmp_path):
