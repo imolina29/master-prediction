@@ -1,43 +1,51 @@
-import asyncio
-from unittest.mock import AsyncMock, patch
+from datetime import date
+from unittest.mock import MagicMock, patch
 
+import httpx
 import pytest
 
-from backend.etl.downloader import download_matches_csv
+from backend.etl.downloader import download_season_csv, season_csv_url, seasons_to_fetch
 
 
-def test_download_creates_file(tmp_path):
-    csv_content = b"Division,MatchDate,HomeTeam\nE0,2024-01-01,Arsenal\n"
-
-    with patch("backend.etl.downloader.httpx.AsyncClient") as mock_client_cls:
-        mock_response = AsyncMock()
-        mock_response.status_code = 200
-        mock_response.content = csv_content
-        mock_response.raise_for_status = lambda: None
-
-        mock_client = AsyncMock()
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-        mock_client.get = AsyncMock(return_value=mock_response)
-        mock_client_cls.return_value = mock_client
-
-        output = asyncio.run(download_matches_csv(tmp_path))
-
-        assert output.exists()
-        assert output.read_bytes() == csv_content
+@pytest.mark.parametrize(
+    "division, start_year, expected",
+    [
+        ("SP1", 2026, "https://www.football-data.co.uk/mmz4281/2627/SP1.csv"),
+        ("E0", 2025, "https://www.football-data.co.uk/mmz4281/2526/E0.csv"),
+        ("D1", 1999, "https://www.football-data.co.uk/mmz4281/9900/D1.csv"),
+    ],
+)
+def test_season_csv_url_names_the_season_by_two_digit_years(division, start_year, expected):
+    assert season_csv_url(division, start_year) == expected
 
 
-def test_download_raises_on_failure(tmp_path):
-    with patch("backend.etl.downloader.httpx.AsyncClient") as mock_client_cls:
-        mock_response = AsyncMock()
-        mock_response.status_code = 404
-        mock_response.raise_for_status = AsyncMock(side_effect=Exception("404 Not Found"))
+@pytest.mark.parametrize(
+    "today, expected",
+    [
+        (date(2026, 12, 13), (2025, 2026)),
+        (date(2026, 7, 1), (2025, 2026)),
+        (date(2026, 6, 30), (2024, 2025)),
+    ],
+)
+def test_seasons_to_fetch_are_previous_and_current(today, expected):
+    assert seasons_to_fetch(today) == expected
 
-        mock_client = AsyncMock()
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-        mock_client.get = AsyncMock(return_value=mock_response)
-        mock_client_cls.return_value = mock_client
 
-        with pytest.raises(Exception):
-            asyncio.run(download_matches_csv(tmp_path))
+def test_download_season_csv_strips_the_byte_order_mark():
+    response = MagicMock(content="﻿Div,Date\nSP1,15/08/2026\n".encode())
+    with patch("backend.etl.downloader.get_with_retry", return_value=response) as get:
+        text = download_season_csv("SP1", 2026)
+
+    get.assert_called_once()
+    assert get.call_args.args[0] == "https://www.football-data.co.uk/mmz4281/2627/SP1.csv"
+    assert text.startswith("Div,Date")
+
+
+def test_download_season_csv_raises_when_the_file_is_missing():
+    request = httpx.Request("GET", "https://example.test")
+    error = httpx.HTTPStatusError(
+        "404", request=request, response=httpx.Response(404, request=request)
+    )
+    with patch("backend.etl.downloader.get_with_retry", side_effect=error):
+        with pytest.raises(httpx.HTTPStatusError):
+            download_season_csv("SP1", 2026)
