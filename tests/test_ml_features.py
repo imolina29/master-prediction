@@ -2,7 +2,7 @@ import pandas as pd
 import pytest
 
 from backend.ml.config import PREMIUM_FEATURES
-from backend.ml.features import build_match_features
+from backend.ml.features import build_match_features, has_xg
 
 
 def _make_team_features():
@@ -357,3 +357,13 @@ def test_goal_targets_follow_the_final_score(home_goals, away_goals, over25, btt
             assert pd.isna(row[target]), target
         else:
             assert row[target] == expected, target
+
+
+def test_has_xg_needs_xg_for_both_teams():
+    nan = float("nan")
+    df = pd.DataFrame({"home_xg_for_avg": [1.0, 1.0, nan], "away_xg_for_avg": [1.0, nan, 1.0]})
+    assert has_xg(df).tolist() == [True, False, False]
+
+
+def test_has_xg_is_false_when_xg_columns_are_absent():
+    assert has_xg(pd.DataFrame({"x": [1, 2]})).tolist() == [False, False]
