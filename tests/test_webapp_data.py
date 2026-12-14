@@ -1,8 +1,9 @@
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pandas as pd
 
-from webapp.data import fetch_matches, fetch_seasons, matches_frame, ttl_cache
+from webapp.data import fetch_matches, fetch_seasons, get_track_record, matches_frame, ttl_cache
 
 
 def _row(date, home="A", away="B", hg=1, ag=0, result="H", division="SP1"):
@@ -173,3 +174,48 @@ def test_fetch_seasons_selects_only_dates_and_includes_current_season():
     assert seasons == ["2026/2027", "2025/2026", "2024/2025"]
     assert ("select", "match_date") in client.log
     assert ("eq", "division", "SP1") in client.log
+
+
+# --- track record ------------------------------------------------------------
+
+
+class TableQuery:
+    """Serves fixed rows whatever the filters: get_track_record joins them itself."""
+
+    def __init__(self, rows):
+        self._rows = rows
+        self.not_ = self
+
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: self
+
+    def execute(self):
+        return SimpleNamespace(data=self._rows)
+
+
+def _prediction(division, home):
+    return {
+        "match_date": "2026-11-01",
+        "home_team": home,
+        "away_team": "X",
+        "division": division,
+        "predicted_result": "H",
+        "confidence": "alta",
+    }
+
+
+def test_track_record_leaves_out_untracked_divisions():
+    """EN (National League, relabelled from EC) must not count in the track record."""
+    tables = {
+        "predictions": [_prediction("EC", "Arsenal"), _prediction("EN", "Boston Utd")],
+        "matches": [
+            _row("2026-11-01", home="Arsenal", away="X", division="EC"),
+            _row("2026-11-01", home="Boston Utd", away="X", division="EN"),
+        ],
+    }
+    client = SimpleNamespace(table=lambda name: TableQuery(tables[name]))
+
+    with patch("webapp.data.get_supabase_client", return_value=client):
+        record = get_track_record()
+
+    assert list(record["home_team"]) == ["Arsenal"]

@@ -11,6 +11,7 @@ import duckdb
 import pandas as pd
 from dotenv import load_dotenv
 
+from backend.ml.config import TRACKED_DIVISIONS
 from backend.seasons import SEASON_START_MONTH, season_start_year
 from supabase import Client, create_client
 
@@ -259,6 +260,8 @@ def get_track_record(limit: int = 100) -> pd.DataFrame:
 
     rows = []
     for p in preds_resp.data:
+        if p["division"] not in TRACKED_DIVISIONS:
+            continue
         key = (p["match_date"], p["home_team"], p["away_team"])
         m = match_map.get(key)
         if not m:
