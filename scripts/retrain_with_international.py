@@ -386,7 +386,7 @@ def main():
 
     from backend.db.helpers import fetch_all
     from backend.ml.config import FEATURES_PATH
-    from backend.ml.features import build_match_features
+    from backend.ml.features import build_match_features, has_xg
     from backend.ml.train import train_all
     from supabase import create_client
 
@@ -452,8 +452,7 @@ def main():
         len(intl_match_df),
     )
 
-    has_xg = combined["home_xg_for_avg"].notna() & combined["away_xg_for_avg"].notna()
-    premium_df = combined[has_xg].copy()
+    premium_df = combined[has_xg(combined)].copy()
     base_df = combined.copy()
     logger.info("Base: %d rows, Premium: %d rows", len(base_df), len(premium_df))
 

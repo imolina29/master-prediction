@@ -4,12 +4,13 @@ import json
 import logging
 import os
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
 
 from backend.etl.http import get_with_retry
+from backend.seasons import season_start_year
 from backend.services.teams import TeamNormalizer
 
 logger = logging.getLogger(__name__)
@@ -70,14 +71,12 @@ def _api_get(path: str, token: str, params: dict | None = None) -> dict:
     return resp.json()
 
 
-def _current_season_year(competition: str = "") -> int:
-    from datetime import date
-
-    today = date.today()
+def _current_season_year(competition: str = "", today: date | None = None) -> int:
+    today = today or date.today()
     # Standalone tournaments (WC, Euros) use calendar year, not league season
     if competition in ("WC", "EC"):
         return today.year
-    return today.year if today.month >= 7 else today.year - 1
+    return season_start_year(today)
 
 
 def fetch_finished_matches(

@@ -5,6 +5,7 @@ from backend.ml.config import BASE_FEATURES, PREMIUM_FEATURES
 from backend.ml.predict import (
     _model_cache,
     classify_confidence,
+    pick_result,
     predict_match,
     predict_upcoming,
     select_variant,
@@ -88,3 +89,32 @@ def test_classify_confidence():
     assert classify_confidence(0.40) == "baja"
     assert classify_confidence(0.60) == "media"
     assert classify_confidence(0.61) == "alta"
+
+
+TIGHT = 0.05
+
+
+def test_pick_result_prefers_draw_when_tight_and_draw_is_second():
+    assert pick_result([0.38, 0.34, 0.28], TIGHT) == "D"
+
+
+def test_pick_result_prefers_draw_when_tight_and_draw_is_top():
+    assert pick_result([0.33, 0.37, 0.30], TIGHT) == "D"
+
+
+def test_pick_result_picks_clear_winner():
+    assert pick_result([0.55, 0.25, 0.20], TIGHT) == "H"
+    assert pick_result([0.20, 0.25, 0.55], TIGHT) == "A"
+
+
+def test_pick_result_no_draw_preference_when_margin_large():
+    assert pick_result([0.50, 0.30, 0.20], TIGHT) == "H"
+
+
+def test_pick_result_tight_home_away_without_draw_picks_top():
+    assert pick_result([0.38, 0.20, 0.42], TIGHT) == "A"
+
+
+def test_pick_result_margin_is_the_callers_decision():
+    assert pick_result([0.40, 0.34, 0.26], 0.05) == "H"
+    assert pick_result([0.40, 0.34, 0.26], 0.10) == "D"

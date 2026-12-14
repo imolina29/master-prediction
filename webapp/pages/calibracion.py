@@ -1,24 +1,14 @@
 """Calibration — backtest metrics and model comparison."""
 
 import json
-from pathlib import Path
 
 from nicegui import ui
 
-_PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
-BACKTEST_PATH = _PROJECT_ROOT / "data" / "backtest_results.json"
+from backend.ml.config import BACKTEST_RESULTS_PATH as BACKTEST_PATH
 
 
 def _load_results() -> dict:
-    try:
-        from webapp.data import get_supabase_client
-
-        client = get_supabase_client()
-        resp = client.table("backtest_results").select("*").execute()
-        if resp.data:
-            return {row["id"]: row["results"] for row in resp.data}
-    except Exception:
-        pass
+    """Backtest metrics from the JSON the weekly training job commits."""
     if not BACKTEST_PATH.exists():
         return {}
     with open(BACKTEST_PATH) as f:

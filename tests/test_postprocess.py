@@ -1,8 +1,6 @@
 """Tests for league post-processing (Poisson ensemble + draw intelligence)."""
 
 from backend.ml.postprocess import (
-    _classify_confidence,
-    _pick_result,
     apply_league_draw_zone,
     apply_league_ensemble,
     get_league_poisson_probs,
@@ -161,27 +159,6 @@ class TestApplyLeagueEnsemble:
         assert result["prob_home"] == original_h
 
 
-class TestPickResult:
-    def test_prefers_draw_when_tight_and_draw_is_second(self):
-        assert _pick_result([0.38, 0.34, 0.28]) == "D"
-
-    def test_prefers_draw_when_tight_and_draw_is_top(self):
-        assert _pick_result([0.33, 0.37, 0.30]) == "D"
-
-    def test_picks_clear_winner(self):
-        assert _pick_result([0.55, 0.25, 0.20]) == "H"
-
-    def test_picks_away_when_clear(self):
-        assert _pick_result([0.20, 0.25, 0.55]) == "A"
-
-    def test_no_draw_preference_when_margin_large(self):
-        assert _pick_result([0.50, 0.30, 0.20]) == "H"
-
-    def test_tight_margin_between_home_and_away_no_draw_preference(self):
-        # H=0.38, D=0.20, A=0.42 — tight between H and A, not involving D
-        assert _pick_result([0.38, 0.20, 0.42]) == "A"
-
-
 class TestApplyLeagueDrawZone:
     def _make_preds(self, h=0.34, d=0.33, a=0.33):
         return {
@@ -216,14 +193,3 @@ class TestApplyLeagueDrawZone:
         preds = self._make_preds(h=0.34, d=0.33, a=0.33)
         result = apply_league_draw_zone(preds, elo_diff=0, home_elo=1500.0, away_elo=1500.0)
         assert result["predicted_result"] == "H"
-
-
-class TestClassifyConfidence:
-    def test_alta(self):
-        assert _classify_confidence(0.65) == "alta"
-
-    def test_media(self):
-        assert _classify_confidence(0.50) == "media"
-
-    def test_baja(self):
-        assert _classify_confidence(0.40) == "baja"

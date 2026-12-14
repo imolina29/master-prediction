@@ -8,6 +8,9 @@ from backend.ml.config import BASE_FEATURES
 from backend.ml.evaluate import (
     _compute_drawdown,
     _compute_max_streak,
+    _fair_market,
+    _kelly_profit,
+    _value_bets,
     accuracy_by_division,
     baseline_accuracies,
     evaluate_fold,
@@ -71,6 +74,75 @@ def test_simulate_roi():
     assert "roi_pct" in result
     assert "n_bets" in result
     assert isinstance(result["roi_pct"], float)
+
+
+def test_simulate_roi_pins_hand_sized_outputs():
+    """Rows 5 (missing home odd) and 6 (odd of 1.0) bet only on the valid odds."""
+    probs = np.array(
+        [
+            [0.60, 0.20, 0.20],
+            [0.30, 0.30, 0.40],
+            [0.20, 0.50, 0.30],
+            [0.70, 0.10, 0.20],
+            [0.10, 0.20, 0.70],
+            [0.45, 0.35, 0.20],
+        ]
+    )
+    actuals = np.array([0, 2, 1, 1, 2, 0])
+    odds = pd.DataFrame(
+        {
+            "odd_home": [2.0, 3.0, 5.0, 1.8, np.nan, 1.0],
+            "odd_draw": [3.5, 3.2, 2.0, 3.6, 3.4, 3.0],
+            "odd_away": [4.0, 2.5, 3.5, 4.5, 2.2, 4.0],
+        }
+    )
+    result = simulate_roi(probs, actuals, odds, threshold=0.05)
+    assert result["roi_pct"] == 40.0
+    assert result["n_bets"] == 3
+    assert result["max_drawdown"] == 1.0
+    assert result["max_losing_streak"] == 1
+    assert result["profit_curve"] == pytest.approx([1.0, 0.0, 1.2])
+    assert result["kelly_roi_pct"] == -0.4
+
+
+def test_simulate_roi_pins_outputs_on_a_seeded_season():
+    rng = np.random.default_rng(7)
+    n = 500
+    probs = rng.dirichlet([2, 1.5, 2], n)
+    actuals = rng.integers(0, 3, n)
+    odds = pd.DataFrame(rng.uniform(1.2, 6, (n, 3)), columns=["odd_home", "odd_draw", "odd_away"])
+    odds.iloc[::17, 1] = np.nan
+    odds.iloc[::23, 0] = 0.9
+    result = simulate_roi(probs, actuals, odds)
+    assert result["roi_pct"] == 32.84
+    assert result["n_bets"] == 468
+    assert result["max_drawdown"] == 16.8124
+    assert result["max_losing_streak"] == 11
+    assert result["kelly_roi_pct"] == 235.73
+    assert len(result["profit_curve"]) == 468
+    assert sum(result["profit_curve"]) == pytest.approx(38986.11894943532)
+
+
+def test_fair_market_drops_unusable_odds_and_removes_vig():
+    row = pd.Series({"odd_home": 2.0, "odd_draw": np.nan, "odd_away": 2.0})
+    assert _fair_market(row) == [(0, 2.0, 0.5), (2, 2.0, 0.5)]
+
+
+def test_fair_market_needs_two_usable_odds():
+    row = pd.Series({"odd_home": 2.0, "odd_draw": 1.0, "odd_away": np.nan})
+    assert _fair_market(row) == []
+
+
+def test_value_bets_keeps_outcomes_whose_edge_beats_threshold():
+    probs = np.array([[0.70, 0.10, 0.20]])
+    odds = pd.DataFrame({"odd_home": [2.0], "odd_draw": [np.nan], "odd_away": [2.0]})
+    bets = _value_bets(probs, np.array([2]), odds, threshold=0.1)
+    assert bets == [(2.0, pytest.approx(0.2), False)]
+
+
+def test_kelly_profit_compounds_a_quarter_kelly_stake():
+    # stake 100 * 0.25 * (0.2 / 1.0) = 5 -> win 5; then stake 105 * 0.05 = 5.25 -> lose
+    assert _kelly_profit([(2.0, 0.2, True), (2.0, 0.2, False)]) == pytest.approx(-0.25)
 
 
 def test_walk_forward_backtest_returns_all_folds(tmp_path):
@@ -228,6 +300,18 @@ def test_temporal_holdout_keeps_same_day_matches_together():
     assert set(early["match_date"]).isdisjoint(set(fit["match_date"]))
 
 
+def test_temporal_holdout_never_leaves_fit_empty_when_one_day_dominates():
+    df = _dates_frame(["2020-01-01"] * 10 + ["2020-01-02"])
+    fit, early = temporal_holdout(df, frac=0.1)
+    assert len(fit) == 10
+    assert len(early) == 1
+
+
+def test_temporal_holdout_rejects_a_single_match_day():
+    with pytest.raises(ValueError, match="two match days"):
+        temporal_holdout(_dates_frame(["2020-01-01"] * 5))
+
+
 def test_evaluate_fold_early_stopping_never_sees_test_rows(monkeypatch):
     import backend.ml.train as tr
 
@@ -257,6 +341,18 @@ def test_baseline_accuracies_on_tiny_frame():
 def test_baseline_elo_only_picks_away_when_elo_diff_is_zero():
     test = pd.DataFrame({"target_1x2": [2], "elo_diff": [0.0]})
     assert baseline_accuracies(test)["elo_only"] == 1.0
+
+
+def test_baseline_elo_only_ignores_rows_without_elo():
+    test = pd.DataFrame({"target_1x2": [0, 0, 2], "elo_diff": [np.nan, np.nan, -5.0]})
+    result = baseline_accuracies(test)
+    assert result["elo_only"] == 1.0
+    assert result["always_home"] == pytest.approx(2 / 3)
+
+
+def test_baseline_elo_only_is_none_when_no_row_has_elo():
+    test = pd.DataFrame({"target_1x2": [2], "elo_diff": [np.nan]})
+    assert baseline_accuracies(test)["elo_only"] is None
 
 
 def test_accuracy_by_division():
