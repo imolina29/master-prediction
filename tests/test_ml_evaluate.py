@@ -228,6 +228,18 @@ def test_temporal_holdout_keeps_same_day_matches_together():
     assert set(early["match_date"]).isdisjoint(set(fit["match_date"]))
 
 
+def test_temporal_holdout_never_leaves_fit_empty_when_one_day_dominates():
+    df = _dates_frame(["2020-01-01"] * 10 + ["2020-01-02"])
+    fit, early = temporal_holdout(df, frac=0.1)
+    assert len(fit) == 10
+    assert len(early) == 1
+
+
+def test_temporal_holdout_rejects_a_single_match_day():
+    with pytest.raises(ValueError, match="two match days"):
+        temporal_holdout(_dates_frame(["2020-01-01"] * 5))
+
+
 def test_evaluate_fold_early_stopping_never_sees_test_rows(monkeypatch):
     import backend.ml.train as tr
 

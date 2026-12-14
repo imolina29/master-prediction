@@ -37,9 +37,15 @@ def labelled_rows(df: pd.DataFrame, target: str) -> pd.DataFrame:
 
 
 def temporal_holdout(df: pd.DataFrame, frac: float = VAL_SIZE) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Split df by date: the latest ~frac of matches (whole days) become the holdout."""
+    """Split df by date: the latest ~frac of matches (whole days) become the holdout.
+
+    The first match day always stays in fit, so neither side is ever empty.
+    """
     ordered = df.sort_values("match_date", kind="stable")
-    cutoff = ordered["match_date"].iloc[int(len(ordered) * (1 - frac))]
+    days = ordered["match_date"].unique()
+    if len(days) < 2:
+        raise ValueError("temporal_holdout needs at least two match days")
+    cutoff = max(ordered["match_date"].iloc[int(len(ordered) * (1 - frac))], days[1])
     return ordered[ordered["match_date"] < cutoff], ordered[ordered["match_date"] >= cutoff]
 
 
