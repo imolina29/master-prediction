@@ -1,90 +1,75 @@
 from unittest.mock import MagicMock, patch
 
-from backend.etl.loader import load_matches, match_row_to_dict
-from backend.etl.parser import MatchRow
+from backend.etl.loader import load_matches, upsert_record
 
 
-def _make_match(**overrides) -> MatchRow:
-    defaults = {
+def _row(**overrides) -> dict:
+    row = {
         "division": "E0",
-        "match_date": "2024-01-01",
-        "match_time": "15:00",
-        "home_team": "Arsenal",
-        "away_team": "Chelsea",
-        "home_elo": 1800.0,
-        "away_elo": 1750.0,
-        "home_form3": 7.0,
-        "home_form5": 11.0,
-        "away_form3": 5.0,
-        "away_form5": 9.0,
-        "ft_home_goals": 2,
+        "match_date": "2026-12-06",
+        "match_time": "16:30:00",
+        "home_team": "Man United",
+        "away_team": "Man City",
+        "ft_home_goals": 1,
         "ft_away_goals": 1,
-        "ft_result": "H",
-        "ht_home_goals": 1,
-        "ht_away_goals": 0,
-        "ht_result": "H",
-        "home_shots": 15,
-        "away_shots": 10,
-        "home_shots_target": 7,
-        "away_shots_target": 4,
-        "home_fouls": 10,
-        "away_fouls": 12,
-        "home_corners": 6,
-        "away_corners": 4,
-        "home_yellow": 2,
-        "away_yellow": 3,
-        "home_red": 0,
-        "away_red": 0,
-        "odd_home": 2.1,
-        "odd_draw": 3.4,
-        "odd_away": 3.5,
-        "odd_max_home": 2.2,
-        "odd_max_draw": 3.5,
-        "odd_max_away": 3.6,
-        "odd_over25": 1.8,
-        "odd_under25": 2.0,
-        "odd_max_over25": 1.85,
-        "odd_max_under25": 2.05,
-        "odd_handi_size": -0.5,
-        "odd_handi_home": 1.9,
-        "odd_handi_away": 1.9,
+        "ft_result": "D",
+        "home_shots": 12,
+        "odd_home": 3.1,
     }
-    defaults.update(overrides)
-    return MatchRow(**defaults)
+    row.update(overrides)
+    return row
 
 
-def test_match_row_to_dict_converts_correctly():
-    row = _make_match()
-    d = match_row_to_dict(row, normalize=lambda x: x)
-    assert d["division"] == "E0"
-    assert d["home_team"] == "Arsenal"
-    assert d["ft_home_goals"] == 2
-    assert "id" not in d
-
-
-def test_match_row_to_dict_normalizes_teams():
-    row = _make_match(home_team="Man United", away_team="Man City")
+def test_upsert_record_normalizes_team_names():
     mapping = {"Man United": "Manchester United", "Man City": "Manchester City"}
 
-    def normalize(x: str) -> str:
-        return mapping.get(x, x)
+    record = upsert_record(_row(), normalize=lambda x: mapping.get(x, x))
 
-    d = match_row_to_dict(row, normalize=normalize)
-    assert d["home_team"] == "Manchester United"
-    assert d["away_team"] == "Manchester City"
+    assert record["home_team"] == "Manchester United"
+    assert record["away_team"] == "Manchester City"
+
+
+def test_upsert_record_leaves_out_empty_fields():
+    """An upsert overwrites every column it sends: a None would erase a stored value."""
+    record = upsert_record(_row(home_shots=None, odd_home=None), normalize=lambda x: x)
+
+    assert "home_shots" not in record
+    assert "odd_home" not in record
+    assert record["ft_result"] == "D"
+
+
+def _load(rows: list[dict], batch_size: int = 500) -> MagicMock:
+    client = MagicMock()
+    table = client.table.return_value
+    table.upsert.return_value = table
+    with patch("backend.etl.loader.get_supabase", return_value=client):
+        loaded = load_matches(rows, normalize=lambda x: x, batch_size=batch_size)
+    assert loaded == len(rows)
+    return table.upsert
+
+
+def test_load_matches_never_sends_none_and_each_call_shares_one_column_set():
+    """PostgREST sends the union of keys; a row missing a key would get NULL for it."""
+    rows = [
+        _row(match_date="2026-12-01"),
+        _row(match_date="2026-12-02", home_shots=None),
+        _row(match_date="2026-12-03"),
+        _row(match_date="2026-12-04", odd_home=None),
+    ]
+
+    upsert = _load(rows)
+
+    sent = [record for call in upsert.call_args_list for record in call.args[0]]
+    assert sorted(r["match_date"] for r in sent) == [r["match_date"] for r in rows]
+    assert all(None not in r.values() for r in sent)
+    for call in upsert.call_args_list:
+        assert len({frozenset(r) for r in call.args[0]}) == 1
+        assert call.kwargs["on_conflict"] == "division,match_date,home_team,away_team"
 
 
 def test_load_matches_batches_upserts():
-    mock_client = MagicMock()
-    mock_table = MagicMock()
-    mock_client.table.return_value = mock_table
-    mock_table.upsert.return_value = mock_table
-    mock_table.execute.return_value = MagicMock(data=[])
+    rows = [_row(match_date=f"2026-12-{i + 1:02d}") for i in range(5)]
 
-    rows = [_make_match(match_date=f"2024-01-{i + 1:02d}") for i in range(5)]
+    upsert = _load(rows, batch_size=2)
 
-    with patch("backend.etl.loader.get_supabase", return_value=mock_client):
-        result = load_matches(rows, normalize=lambda x: x, batch_size=2)
-
-    assert result == 5
-    assert mock_table.upsert.call_count == 3  # 2 + 2 + 1
+    assert upsert.call_count == 3  # 2 + 2 + 1
