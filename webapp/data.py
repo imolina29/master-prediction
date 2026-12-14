@@ -13,6 +13,7 @@ from dotenv import load_dotenv
 
 from backend.ml.config import TRACKED_DIVISIONS
 from backend.seasons import SEASON_START_MONTH, season_start_year
+from backend.services.upcoming import fetch_upcoming_predictions
 from supabase import Client, create_client
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -210,21 +211,9 @@ def load_wc_matches() -> list[dict]:
 
 
 def get_upcoming_predictions() -> pd.DataFrame:
-    client = get_supabase_client()
-    col_tz = timezone(timedelta(hours=-5))
-    now_col = datetime.now(col_tz)
-    today = now_col.strftime("%Y-%m-%d")
-    end = (now_col + timedelta(days=21)).strftime("%Y-%m-%d")
-    resp = (
-        client.table("predictions")
-        .select("*")
-        .gte("match_date", today)
-        .lte("match_date", end)
-        .order("match_date")
-        .limit(50)
-        .execute()
-    )
-    return pd.DataFrame(resp.data) if resp.data else pd.DataFrame()
+    now_col = datetime.now(timezone(timedelta(hours=-5)))
+    rows = fetch_upcoming_predictions(get_supabase_client(), now_col, limit=50)
+    return pd.DataFrame(rows) if rows else pd.DataFrame()
 
 
 def get_track_record(limit: int = 100) -> pd.DataFrame:

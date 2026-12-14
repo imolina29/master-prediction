@@ -20,6 +20,7 @@ from backend.api.public.slugs import (
     deslugify_team,
     slugify_team,
 )
+from backend.services.upcoming import fetch_upcoming_predictions
 from webapp.data import get_supabase_client, get_track_record
 
 router = APIRouter(prefix="/api/public")
@@ -62,21 +63,8 @@ async def health():
 async def predictions_upcoming(request: Request):
     if not _check_rate_limit(request):
         return JSONResponse(status_code=429, content={"detail": "Rate limit exceeded"})
-    client = get_supabase_client()
-    col_tz = timezone(timedelta(hours=-5))
-    now_col = datetime.now(col_tz)
-    today = now_col.strftime("%Y-%m-%d")
-    end = (now_col + timedelta(days=21)).strftime("%Y-%m-%d")
-    resp = (
-        client.table("predictions")
-        .select("*")
-        .gte("match_date", today)
-        .lte("match_date", end)
-        .order("match_date")
-        .limit(100)
-        .execute()
-    )
-    predictions = resp.data or []
+    now_col = datetime.now(timezone(timedelta(hours=-5)))
+    predictions = fetch_upcoming_predictions(get_supabase_client(), now_col, limit=100)
     for p in predictions:
         p["home_slug"] = slugify_team(p["home_team"])
         p["away_slug"] = slugify_team(p["away_team"])
