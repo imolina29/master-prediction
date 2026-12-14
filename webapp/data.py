@@ -1,14 +1,17 @@
 """Data access layer — no Streamlit dependency."""
 
 import os
+import time
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
-from functools import lru_cache
+from functools import lru_cache, wraps
 from pathlib import Path
 
 import duckdb
 import pandas as pd
 from dotenv import load_dotenv
 
+from backend.seasons import SEASON_START_MONTH, season_start_year
 from supabase import Client, create_client
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -55,42 +58,115 @@ def load_features() -> pd.DataFrame:
     return duckdb.sql(f"SELECT * FROM '{FEATURES_PATH}'").df()
 
 
-def load_matches(division: str | None = None, season: str | None = None) -> pd.DataFrame:
-    features = load_features()
-    if features.empty:
-        return pd.DataFrame()
-    home = features[(features["venue"] == "home") & (features["ft_result"].notna())].copy()
-    df = pd.DataFrame(
+MATCH_COLUMNS = [
+    "division",
+    "match_date",
+    "home_team",
+    "away_team",
+    "ft_home_goals",
+    "ft_away_goals",
+    "ft_result",
+]
+CACHE_TTL_SECONDS = 600
+PAGE_SIZE = 1000  # PostgREST caps each response at 1000 rows
+
+
+def ttl_cache(seconds: float, clock: Callable[[], float] = time.monotonic):
+    """Memoize by call args for `seconds`; expired entries are refetched on next call."""
+
+    def decorator(fn):
+        entries: dict = {}
+
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            key = (args, tuple(sorted(kwargs.items())))
+            hit = entries.get(key)
+            now = clock()
+            if hit and now - hit[0] < seconds:
+                return hit[1]
+            value = fn(*args, **kwargs)
+            entries[key] = (now, value)
+            return value
+
+        wrapper.cache_clear = entries.clear
+        return wrapper
+
+    return decorator
+
+
+def matches_frame(rows: list[dict]) -> pd.DataFrame:
+    """Supabase `matches` rows -> played-matches frame the dashboard pages expect."""
+    df = pd.DataFrame(rows, columns=MATCH_COLUMNS)
+    df = df[df["ft_result"].notna()]
+    return pd.DataFrame(
         {
-            "division": home["division"],
-            "match_date": pd.to_datetime(home["match_date"]),
-            "home_team": home["team"],
-            "away_team": home["opponent"],
-            "ft_home_goals": home["goals_scored"].astype(int),
-            "ft_away_goals": home["goals_conceded"].astype(int),
-            "ft_result": home["ft_result"],
+            "division": df["division"],
+            "match_date": pd.to_datetime(df["match_date"]),
+            "home_team": df["home_team"],
+            "away_team": df["away_team"],
+            "ft_home_goals": df["ft_home_goals"].astype("int64"),
+            "ft_away_goals": df["ft_away_goals"].astype("int64"),
+            "ft_result": df["ft_result"],
         }
-    )
+    ).reset_index(drop=True)
+
+
+def _fetch_all(build_query: Callable, page_size: int) -> list[dict]:
+    rows: list[dict] = []
+    offset = 0
+    while True:
+        page = build_query().range(offset, offset + page_size - 1).execute().data or []
+        rows.extend(page)
+        if len(page) < page_size:
+            return rows
+        offset += page_size
+
+
+def _played_matches_query(client: Client, columns: str, division: str | None):
+    query = client.table("matches").select(columns).not_.is_("ft_result", "null")
     if division:
-        df = df[df["division"] == division]
-    if season:
-        start_year = int(season[:4])
-        df = df[
-            (df["match_date"] >= f"{start_year}-07-01")
-            & (df["match_date"] < f"{start_year + 1}-07-01")
-        ]
-    return df.reset_index(drop=True)
+        query = query.eq("division", division)
+    return query
 
 
-def get_seasons(division: str) -> list[str]:
-    df = load_matches(division)
-    if df.empty:
-        return []
-    df["year"] = df["match_date"].dt.year
-    df["month"] = df["match_date"].dt.month
-    df["season_start"] = df.apply(lambda r: r["year"] if r["month"] >= 7 else r["year"] - 1, axis=1)
-    starts = sorted(df["season_start"].unique(), reverse=True)
+def fetch_matches(
+    client: Client,
+    division: str | None = None,
+    season: str | None = None,
+    page_size: int = PAGE_SIZE,
+) -> pd.DataFrame:
+    def build():
+        query = _played_matches_query(client, ",".join(MATCH_COLUMNS), division)
+        if season:
+            start_year = int(season[:4])
+            month = f"{SEASON_START_MONTH:02d}-01"
+            query = query.gte("match_date", f"{start_year}-{month}").lt(
+                "match_date", f"{start_year + 1}-{month}"
+            )
+        # Stable order (the upsert key) so pages never overlap or skip rows.
+        return query.order("match_date").order("home_team")
+
+    return matches_frame(_fetch_all(build, page_size))
+
+
+def fetch_seasons(client: Client, division: str, page_size: int = PAGE_SIZE) -> list[str]:
+    def build():
+        query = _played_matches_query(client, "match_date", division)
+        return query.order("match_date").order("home_team")
+
+    dates = pd.to_datetime([r["match_date"] for r in _fetch_all(build, page_size)])
+    starts = sorted({season_start_year(d) for d in dates}, reverse=True)
     return [f"{y}/{y + 1}" for y in starts]
+
+
+@ttl_cache(seconds=CACHE_TTL_SECONDS)
+def load_matches(division: str | None = None, season: str | None = None) -> pd.DataFrame:
+    return fetch_matches(get_supabase_client(), division, season)
+
+
+@ttl_cache(seconds=CACHE_TTL_SECONDS)
+def get_seasons(division: str) -> list[str]:
+    return fetch_seasons(get_supabase_client(), division)
 
 
 def get_teams(division: str, season: str | None = None) -> list[str]:
