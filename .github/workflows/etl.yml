@@ -41,14 +41,25 @@ jobs:
 
       # --- Always run: results + fixtures + predictions ---
 
-      - name: Run match ETL pipeline
+      # Fails (exit 1) when nothing loads or any league-season fails
+      # (a current-season 404 before kickoff is only a warning).
+      # continue-on-error keeps the ETL running; the next step makes it visible.
+      - name: Run match ETL pipeline (football-data.co.uk, current + previous season)
+        id: match_etl
         if: env.IS_FULL_RUN == 'true'
+        continue-on-error: true
         run: PYTHONPATH=. python scripts/run_etl.py
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+      - name: Report match ETL failure
+        if: steps.match_etl.outcome == 'failure'
+        run: |
+          echo "::error title=Match ETL failed::football-data.co.uk results/stats/odds not updated; shots, corners and odds will be stale. See the step log."
+          echo "### :x: Match ETL (football-data.co.uk) failed — results, stats and odds not updated" >> "$GITHUB_STEP_SUMMARY"
 
       # Fails (exit 1) when nothing loads or any league-season fails.
       # continue-on-error keeps the ETL running; the next step makes it visible.
