@@ -5,10 +5,10 @@ and safe to rerun: relabelled rows leave EC, so a second run selects nothing.
 Needs FOOTBALL_DATA_TOKEN: the Champions League teams come from the fixtures API.
 
 Use the final xgabora file (an older copy misses the 2025/26 National League rows):
-    curl -L -o data/Matches_xgabora_final.csv \
+    curl -L -o data/xgabora_final.csv \
       https://raw.githubusercontent.com/xgabora/Club-Football-Match-Data-2000-2025/main/data/Matches.csv
-    PYTHONPATH=. python scripts/relabel_national_league.py --csv data/Matches_xgabora_final.csv
-    PYTHONPATH=. python scripts/relabel_national_league.py --csv data/Matches_xgabora_final.csv --apply
+    PYTHONPATH=. python scripts/relabel_national_league.py --csv data/xgabora_final.csv
+    PYTHONPATH=. python scripts/relabel_national_league.py --csv data/xgabora_final.csv --apply
 """
 
 import argparse
