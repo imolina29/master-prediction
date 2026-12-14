@@ -1,4 +1,3 @@
-import asyncio
 import logging
 import sys
 
@@ -9,11 +8,16 @@ logging.basicConfig(
 
 
 def main():
-    from backend.etl.pipeline import run_pipeline
+    from backend.etl import pipeline
 
-    result = asyncio.run(run_pipeline())
+    result = pipeline.run_pipeline()
     logging.info("Pipeline result: %s", result)
-    if result["loaded"] == 0:
+    if result["loaded"] == 0 or result["failed"]:
+        logging.error(
+            "ETL football-data.co.uk incompleto: %d filas cargadas, fallos en %s.",
+            result["loaded"],
+            result["failed"],
+        )
         sys.exit(1)
 
 
