@@ -87,6 +87,22 @@ jobs:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
+      - name: Check team names (one club, one name)
+        id: data_checks
+        continue-on-error: true
+        run: PYTHONPATH=. python scripts/run_data_checks.py
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+      - name: Report team name duplicates
+        if: steps.data_checks.outcome == 'failure'
+        run: |
+          echo "::error title=Duplicate team names::A club appears under two names; add the alias to data/team_mappings.json and run scripts/merge_team_aliases.py. See the step log."
+          echo "### :x: Duplicate team names in matches — add aliases to data/team_mappings.json" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Generate features
         if: env.IS_FULL_RUN == 'true'
         run: PYTHONPATH=. python scripts/run_features.py
