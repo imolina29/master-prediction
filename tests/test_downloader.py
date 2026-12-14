@@ -10,9 +10,9 @@ from backend.etl.downloader import download_season_csv, season_csv_url, seasons_
 @pytest.mark.parametrize(
     "division, start_year, expected",
     [
-        ("SP1", 2026, "https://www.football-data.co.uk/mmz4281/2627/SP1.csv"),
-        ("E0", 2025, "https://www.football-data.co.uk/mmz4281/2526/E0.csv"),
-        ("D1", 1999, "https://www.football-data.co.uk/mmz4281/9900/D1.csv"),
+        ("SP1", 2026, "https://football-data.co.uk/mmz4281/2627/SP1.csv"),
+        ("E0", 2025, "https://football-data.co.uk/mmz4281/2526/E0.csv"),
+        ("D1", 1999, "https://football-data.co.uk/mmz4281/9900/D1.csv"),
     ],
 )
 def test_season_csv_url_names_the_season_by_two_digit_years(division, start_year, expected):
@@ -37,8 +37,9 @@ def test_download_season_csv_strips_the_byte_order_mark():
         text = download_season_csv("SP1", 2026)
 
     get.assert_called_once()
-    assert get.call_args.args[0] == "https://www.football-data.co.uk/mmz4281/2627/SP1.csv"
+    assert get.call_args.args[0] == "https://football-data.co.uk/mmz4281/2627/SP1.csv"
     assert text.startswith("Div,Date")
+    assert get.call_args.kwargs["follow_redirects"] is True
 
 
 def test_download_season_csv_raises_when_the_file_is_missing():

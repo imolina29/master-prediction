@@ -6,7 +6,7 @@ from backend.seasons import season_start_year
 
 logger = logging.getLogger(__name__)
 
-FOOTBALL_DATA_URL = "https://www.football-data.co.uk/mmz4281"
+FOOTBALL_DATA_URL = "https://football-data.co.uk/mmz4281"
 
 
 def season_csv_url(division: str, start_year: int) -> str:
@@ -25,5 +25,5 @@ def download_season_csv(division: str, start_year: int) -> str:
     """Download one division-season file. Raises on any HTTP failure."""
     url = season_csv_url(division, start_year)
     logger.info("Downloading %s", url)
-    response = get_with_retry(url, timeout=60.0)
+    response = get_with_retry(url, timeout=60.0, follow_redirects=True)
     return response.content.decode("utf-8-sig")

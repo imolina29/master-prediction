@@ -4,7 +4,7 @@ import pytest
 
 from backend.etl.parser import CSV_DIVISIONS, parse_football_data_csv
 
-# Recorded from https://www.football-data.co.uk/mmz4281/2627/SP1.csv (header + 3 rows).
+# Recorded from https://football-data.co.uk/mmz4281/2627/SP1.csv (header + 3 rows).
 FIXTURE = Path(__file__).parent / "fixtures" / "football_data_sp1_2627.csv"
 
 
