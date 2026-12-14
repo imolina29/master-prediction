@@ -41,14 +41,73 @@ def test_fetches_previous_and_current_season_of_each_league_and_loads_them():
 
 def test_a_failed_division_is_reported_and_the_rest_still_load():
     def download(division, season):
-        if division == "D1" and season == 2026:
+        if division == "D1" and season == 2025:
             raise _not_found(division, season)
         return FIXTURE_TEXT
 
     result, _, _ = _run(download)
 
-    assert result["failed"] == ["D1 2026"]
+    assert result["failed"] == ["D1 2025"]
     assert result["loaded"] == 27
+
+
+def test_current_season_404_is_season_not_started_when_previous_loaded():
+    """Jul-Aug: the new season's file is not published yet."""
+
+    def download(division, season):
+        if season == 2026:
+            raise _not_found(division, season)
+        return FIXTURE_TEXT
+
+    result, _, _ = _run(download)
+
+    assert result["failed"] == []
+    assert result["loaded"] == 15
+
+
+def test_current_season_404_fails_when_previous_season_also_failed():
+    def download(division, season):
+        if division == "E0":
+            raise _not_found(division, season)
+        return FIXTURE_TEXT
+
+    result, _, _ = _run(download)
+
+    assert result["failed"] == ["E0 2025", "E0 2026"]
+
+
+def test_previous_season_404_fails():
+    def download(division, season):
+        if division == "I1" and season == 2025:
+            raise _not_found(division, season)
+        return FIXTURE_TEXT
+
+    result, _, _ = _run(download)
+
+    assert result["failed"] == ["I1 2025"]
+
+
+def test_current_season_server_error_fails():
+    def download(division, season):
+        if division == "F1" and season == 2026:
+            request = httpx.Request("GET", "https://example.test")
+            raise httpx.HTTPStatusError("503", request=request, response=httpx.Response(503))
+        return FIXTURE_TEXT
+
+    result, _, _ = _run(download)
+
+    assert result["failed"] == ["F1 2026"]
+
+
+def test_current_season_connection_error_fails():
+    def download(division, season):
+        if division == "SP1" and season == 2026:
+            raise httpx.ConnectError("DNS")
+        return FIXTURE_TEXT
+
+    result, _, _ = _run(download)
+
+    assert result["failed"] == ["SP1 2026"]
 
 
 def _main(result):
