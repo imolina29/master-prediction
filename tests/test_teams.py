@@ -38,10 +38,28 @@ def test_normalize_duplicate_variants():
         ("RC Deportivo La Coruña", "Deportivo La Coruna"),
         ("Málaga CF", "Malaga CF"),
         ("Real Racing Club de Santander", "Santander"),
+        ("Real Oviedo", "Oviedo"),
     ],
 )
 def test_football_data_org_names_map_to_historic_names(api_name, canonical):
     assert TeamNormalizer().normalize(api_name) == canonical
+
+
+@pytest.mark.parametrize(
+    "csv_name, canonical",
+    [
+        ("Malaga", "Malaga CF"),
+        ("La Coruna", "Deportivo La Coruna"),
+        ("Santander", "Santander"),
+        ("Dortmund", "Dortmund"),
+        ("Paderborn", "Paderborn"),
+        ("Elversberg", "Elversberg"),
+        ("Le Mans", "Le Mans"),
+        ("Oviedo", "Oviedo"),
+    ],
+)
+def test_football_data_co_uk_names_map_to_stored_names(csv_name, canonical):
+    assert TeamNormalizer().normalize(csv_name) == canonical
 
 
 def test_normalize_unknown_passes_through():
