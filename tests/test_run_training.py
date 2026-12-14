@@ -11,7 +11,7 @@ from backend.ml.config import MIN_PREMIUM_ROWS
 
 @pytest.fixture
 def pipeline(monkeypatch, tmp_path):
-    """Stub I/O around run_training.main; return what it trained, backtested and uploaded."""
+    """Stub I/O around run_training.main; return what it trained, backtested and wrote."""
     seen = {"backtests": [], "trained": None}
     client = MagicMock()
     results_path = tmp_path / "backtest_results.json"
@@ -37,9 +37,8 @@ def pipeline(monkeypatch, tmp_path):
         frame = pd.DataFrame(xg, columns=["home_xg_for_avg", "away_xg_for_avg"])
         monkeypatch.setattr("backend.ml.features.build_match_features", lambda tf, m: frame)
         run_training.main()
-        seen["uploaded"] = {
-            c.args[0]["id"] for c in client.table.return_value.upsert.call_args_list
-        }
+        seen["written"] = set(json.loads(results_path.read_text()))
+        seen["tables_touched"] = [c.args[0] for c in client.table.call_args_list]
         return seen
 
     return run
@@ -50,10 +49,11 @@ def test_main_trains_and_backtests_base_and_premium(pipeline):
     assert seen["trained"] == (MIN_PREMIUM_ROWS + 51, MIN_PREMIUM_ROWS + 1)
     variants = {(v, n) for v, _, n in seen["backtests"]}
     assert variants == {("base", MIN_PREMIUM_ROWS + 51), ("premium", MIN_PREMIUM_ROWS + 1)}
-    assert len(seen["uploaded"]) == 6
+    assert len(seen["written"]) == 6
+    assert seen["tables_touched"] == []
 
 
 def test_main_skips_premium_backtest_with_too_few_xg_rows(pipeline):
     seen = pipeline(n_xg=MIN_PREMIUM_ROWS, n_without=50)
     assert {v for v, _, _ in seen["backtests"]} == {"base"}
-    assert seen["uploaded"] == {"base_1x2", "base_over25", "base_btts"}
+    assert seen["written"] == {"base_1x2", "base_over25", "base_btts"}
