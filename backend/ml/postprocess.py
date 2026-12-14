@@ -19,30 +19,11 @@ from backend.ml.league_config import (
     LEAGUE_HOME_ADVANTAGE,
     LEAGUE_TIGHT_MARGIN,
 )
+from backend.ml.predict import classify_confidence, pick_result
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_ELO = 1500.0
-
-
-def _pick_result(probs: list[float]) -> str:
-    """Pick predicted result; prefer Draw when top two probabilities are within TIGHT_MARGIN."""
-    labels = ["H", "D", "A"]
-    sorted_idx = sorted(range(3), key=lambda i: -probs[i])
-    top, second = sorted_idx[0], sorted_idx[1]
-    if probs[top] - probs[second] < LEAGUE_TIGHT_MARGIN and labels[second] == "D":
-        return "D"
-    if probs[top] - probs[second] < LEAGUE_TIGHT_MARGIN and labels[top] == "D":
-        return "D"
-    return labels[top]
-
-
-def _classify_confidence(max_prob: float) -> str:
-    if max_prob > 0.60:
-        return "alta"
-    if max_prob > 0.45:
-        return "media"
-    return "baja"
 
 
 def get_league_poisson_probs(
@@ -110,7 +91,7 @@ def apply_league_ensemble(preds: dict, poisson: dict | None) -> dict:
     poisson_probs = [poisson["prob_home"], poisson["prob_draw"], poisson["prob_away"]]
     poisson_result = ["H", "D", "A"][int(np.argmax(poisson_probs))]
 
-    preds["predicted_result"] = _pick_result(probs)
+    preds["predicted_result"] = pick_result(probs, LEAGUE_TIGHT_MARGIN)
 
     if xgb_result == poisson_result:
         if max_prob > 0.50:
@@ -159,7 +140,7 @@ def apply_league_draw_zone(
         and abs(elo_diff) < LEAGUE_DRAW_ZONE_ELO_MAX
     ):
         preds["predicted_result"] = "D"
-        preds["confidence"] = _classify_confidence(d)
+        preds["confidence"] = classify_confidence(d)
         logger.info(
             "League draw zone triggered: D=%.0f%% spread=%.0f%% elo_diff=%.0f",
             d * 100,

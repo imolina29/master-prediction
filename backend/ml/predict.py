@@ -17,6 +17,8 @@ logger = logging.getLogger(__name__)
 
 _model_cache: dict[str, object] = {}
 
+DRAW = 1  # index of the draw in [H, D, A] probabilities
+
 
 def _load_model(variant: str, target: str, models_dir: Path | None = None):
     if models_dir is None:
@@ -36,6 +38,15 @@ def select_variant(division: str, feature_row: pd.DataFrame) -> str:
     if division in PREMIUM_LEAGUES and has_xg(feature_row).all():
         return "premium"
     return "base"
+
+
+def pick_result(probs: list[float], tight_margin: float) -> str:
+    """Top outcome of [H, D, A]; Draw wins when it is one of the top two within tight_margin."""
+    labels = ["H", "D", "A"]
+    top, second = sorted(range(3), key=lambda i: -probs[i])[:2]
+    if probs[top] - probs[second] < tight_margin and DRAW in (top, second):
+        return "D"
+    return labels[top]
 
 
 def classify_confidence(max_prob: float) -> str:
