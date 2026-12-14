@@ -1,3 +1,5 @@
+import pytest
+
 from backend.services.teams import TeamNormalizer
 
 
@@ -19,6 +21,27 @@ def test_normalize_duplicate_variants():
     tn = TeamNormalizer()
     assert tn.normalize("MGladbach") == tn.normalize("M'gladbach")
     assert tn.normalize("Nott'm Forest") == tn.normalize("Nottm Forest")
+
+
+@pytest.mark.parametrize(
+    "api_name, canonical",
+    [
+        ("Borussia Dortmund", "Dortmund"),
+        ("SV 07 Elversberg", "Elversberg"),
+        ("FC Schalke 04", "Schalke 04"),
+        ("SC Paderborn 07", "Paderborn"),
+        ("ES Troyes AC", "Troyes"),
+        ("Le Mans FC", "Le Mans"),
+        ("AC Monza", "Monza"),
+        ("Frosinone Calcio", "Frosinone"),
+        ("Venezia FC", "Venezia"),
+        ("RC Deportivo La Coruña", "Deportivo La Coruna"),
+        ("Málaga CF", "Malaga CF"),
+        ("Real Racing Club de Santander", "Santander"),
+    ],
+)
+def test_football_data_org_names_map_to_historic_names(api_name, canonical):
+    assert TeamNormalizer().normalize(api_name) == canonical
 
 
 def test_normalize_unknown_passes_through():

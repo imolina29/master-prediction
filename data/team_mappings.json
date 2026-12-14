@@ -1,6 +1,18 @@
 {
     "_comment": "Maps source team name variants to canonical names. Only non-obvious mappings needed.",
     "aliases": {
+        "Borussia Dortmund": "Dortmund",
+        "SV 07 Elversberg": "Elversberg",
+        "FC Schalke 04": "Schalke 04",
+        "SC Paderborn 07": "Paderborn",
+        "ES Troyes AC": "Troyes",
+        "Le Mans FC": "Le Mans",
+        "AC Monza": "Monza",
+        "Frosinone Calcio": "Frosinone",
+        "Venezia FC": "Venezia",
+        "RC Deportivo La Coruña": "Deportivo La Coruna",
+        "Málaga CF": "Malaga CF",
+        "Real Racing Club de Santander": "Santander",
         "Man United": "Manchester United",
         "Man City": "Manchester City",
         "Ath Madrid": "Atletico Madrid",
