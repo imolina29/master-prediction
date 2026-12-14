@@ -1,68 +1,101 @@
+from pathlib import Path
+
 import pytest
 
-from backend.etl.parser import MatchRow, parse_matches_csv
+from backend.etl.parser import CSV_DIVISIONS, parse_football_data_csv
 
-SAMPLE_CSV = (  # noqa: E501
-    "Division,MatchDate,MatchTime,HomeTeam,AwayTeam,HomeElo,AwayElo,Form3Home,Form5Home,"
-    "Form3Away,Form5Away,FTHome,FTAway,FTResult,HTHome,HTAway,HTResult,HomeShots,AwayShots,"
-    "HomeTarget,AwayTarget,HomeFouls,AwayFouls,HomeCorners,AwayCorners,HomeYellow,AwayYellow,"
-    "HomeRed,AwayRed,OddHome,OddDraw,OddAway,MaxHome,MaxDraw,MaxAway,Over25,Under25,"
-    "MaxOver25,MaxUnder25,HandiSize,HandiHome,HandiAway,C_LTH,C_LTA,C_VHD,C_VAD,C_HTB,C_PHB\n"
-    "E0,2023-08-11,20:00,Burnley,Man City,1465.12,2056.78,0.0,0.0,0.0,0.0,0.0,3.0,A,0.0,2.0,"
-    "A,3,14,1,7,11,7,1,7,3,1,0,0,11.0,7.0,1.22,12.0,7.5,1.25,1.53,2.5,1.57,2.55,1.75,2.0,"
-    "1.72,0.18,0.22,0.17,0.21,0.12,0.10\n"
-    "SP1,2023-08-11,,Ath Bilbao,Real Madrid,1659.45,1985.32,0.0,0.0,0.0,0.0,0.0,2.0,A,0.0,"
-    "1.0,A,,,,,,,,,,,,,3.6,3.5,2.0,,,,,,,,,,,,,,,,"
-)
+# Recorded from https://www.football-data.co.uk/mmz4281/2627/SP1.csv (header + 3 rows).
+FIXTURE = Path(__file__).parent / "fixtures" / "football_data_sp1_2627.csv"
 
 
-def test_parse_complete_row(tmp_path):
-    csv_file = tmp_path / "test.csv"
-    csv_file.write_text(SAMPLE_CSV)
-
-    rows = parse_matches_csv(csv_file)
-    assert len(rows) == 2
-
-    row = rows[0]
-    assert isinstance(row, MatchRow)
-    assert row.division == "E0"
-    assert row.match_date == "2023-08-11"
-    assert row.home_team == "Burnley"
-    assert row.away_team == "Man City"
-    assert row.ft_home_goals == 0
-    assert row.ft_away_goals == 3
-    assert row.ft_result == "A"
-    assert row.home_elo == pytest.approx(1465.12, rel=1e-2)
-    assert row.odd_home == pytest.approx(11.0)
-    assert row.home_shots == 3
+def _fixture_text() -> str:
+    return FIXTURE.read_bytes().decode("utf-8-sig")
 
 
-def test_parse_row_with_missing_stats(tmp_path):
-    csv_file = tmp_path / "test.csv"
-    csv_file.write_text(SAMPLE_CSV)
+def test_parses_a_recorded_football_data_file_into_db_columns():
+    rows = parse_football_data_csv(_fixture_text())
 
-    rows = parse_matches_csv(csv_file)
-    row = rows[1]  # SP1 row has empty stats
+    assert len(rows) == 3
+    assert rows[0] == {
+        "division": "SP1",
+        "match_date": "2026-08-15",
+        "match_time": "18:30:00",
+        "home_team": "Alaves",
+        "away_team": "Getafe",
+        "ft_home_goals": 3,
+        "ft_away_goals": 0,
+        "ft_result": "H",
+        "ht_home_goals": 0,
+        "ht_away_goals": 0,
+        "ht_result": "D",
+        "home_shots": 18,
+        "away_shots": 6,
+        "home_shots_target": 8,
+        "away_shots_target": 2,
+        "home_fouls": 16,
+        "away_fouls": 13,
+        "home_corners": 5,
+        "away_corners": 3,
+        "home_yellow": 4,
+        "away_yellow": 3,
+        "home_red": 0,
+        "away_red": 1,
+        "odd_home": pytest.approx(2.33),
+        "odd_draw": pytest.approx(2.82),
+        "odd_away": pytest.approx(3.62),
+        "odd_max_home": pytest.approx(2.4),
+        "odd_max_draw": pytest.approx(2.9),
+        "odd_max_away": pytest.approx(3.8),
+        "odd_over25": pytest.approx(3.08),
+        "odd_under25": pytest.approx(1.35),
+        "odd_max_over25": pytest.approx(3.2),
+        "odd_max_under25": pytest.approx(1.4),
+        "odd_handi_size": pytest.approx(-0.25),
+        "odd_handi_home": pytest.approx(1.98),
+        "odd_handi_away": pytest.approx(1.88),
+    }
+    assert rows[2]["match_date"] == "2026-12-07"
+    assert rows[2]["away_team"] == "Malaga"
 
-    assert row.division == "SP1"
-    assert row.home_team == "Ath Bilbao"
-    assert row.home_shots is None
-    assert row.odd_max_home is None
-    assert row.ft_away_goals == 2
+
+def test_empty_cells_become_none():
+    text = (
+        "Div,Date,Time,HomeTeam,AwayTeam,FTHG,FTAG,FTR,HS,AvgH\nSP1,20/12/2026,,Betis,Elche,,,,,\n"
+    )
+
+    [row] = parse_football_data_csv(text)
+
+    assert row["match_time"] is None
+    assert row["ft_home_goals"] is None
+    assert row["home_shots"] is None
+    assert row["odd_home"] is None
 
 
-def test_parse_filters_by_division(tmp_path):
-    csv_file = tmp_path / "test.csv"
-    csv_file.write_text(SAMPLE_CSV)
+def test_columns_missing_from_the_file_become_none():
+    text = "Div,Date,HomeTeam,AwayTeam,FTHG\nD1,05/12/2026,Dortmund,Schalke 04,2\n"
 
-    rows = parse_matches_csv(csv_file, divisions={"E0"})
-    assert len(rows) == 1
-    assert rows[0].division == "E0"
+    [row] = parse_football_data_csv(text)
+
+    assert row["ft_home_goals"] == 2
+    assert row["odd_handi_home"] is None
 
 
-def test_parse_empty_file(tmp_path):
-    csv_file = tmp_path / "empty.csv"
-    csv_file.write_text("Division,MatchDate,HomeTeam\n")
+def test_never_emits_ec_the_csv_national_league_code():
+    """In football-data.co.uk EC is the English National League; here EC means Champions League."""
+    text = (
+        "Div,Date,HomeTeam,AwayTeam,FTHG,FTAG\n"
+        "EC,05/12/2026,Boston Utd,Tamworth,1,0\n"
+        "E1,05/12/2026,Leeds,Hull,2,0\n"
+        "E0,05/12/2026,Arsenal,Chelsea,2,1\n"
+    )
 
-    rows = parse_matches_csv(csv_file)
-    assert rows == []
+    rows = parse_football_data_csv(text)
+
+    assert [r["division"] for r in rows] == ["E0"]
+    assert "EC" not in CSV_DIVISIONS
+
+
+def test_skips_blank_trailing_rows():
+    text = "Div,Date,HomeTeam,AwayTeam\nF1,06/12/2026,Marseille,Nice\n,,,\n"
+
+    assert len(parse_football_data_csv(text)) == 1

@@ -13,6 +13,7 @@ build/
 
 # Data
 *.csv
+!tests/fixtures/*.csv
 *.parquet
 !data/features/*.parquet
 *.db
