@@ -27,16 +27,6 @@ def _key(row: dict) -> Key:
     return (str(row["match_date"]), row["home_team"], row["away_team"])
 
 
-def champions_league_teams(ec_rows: Iterable[dict], keys: set[Key]) -> set[str]:
-    """Teams of EC rows the old CSV did not write: those came from the CL fixtures API."""
-    return {
-        team
-        for row in ec_rows
-        if _key(row) not in keys
-        for team in (row["home_team"], row["away_team"])
-    }
-
-
 def select_national_league_ids(
     ec_rows: Iterable[dict], keys: set[Key], cl_teams: set[str]
 ) -> list[int]:

@@ -18,7 +18,9 @@ INSERT INTO competitions (code, name, country) VALUES
     ('D2', '2. Bundesliga', 'Germany'),
     ('F1', 'Ligue 1', 'France'),
     ('F2', 'Ligue 2', 'France'),
-    ('EC', 'Champions League', 'Europe')
+    ('EC', 'Champions League', 'Europe'),
+    -- English National League (football-data.co.uk calls it EC); historic only, untracked
+    ('EN', 'National League', 'England')
 ON CONFLICT (code) DO NOTHING;
 
 -- Canonical teams

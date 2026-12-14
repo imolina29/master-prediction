@@ -1,7 +1,6 @@
 import io
 
 from backend.etl.national_league import (
-    champions_league_teams,
     national_league_keys,
     select_national_league_ids,
 )
@@ -28,15 +27,6 @@ def test_keys_are_ec_rows_of_the_old_csv_with_loader_names():
         ("2024-08-10", "Boston Utd", "Tamworth"),
         ("2024-08-10", "Yeovil", "Manchester United"),
     }
-
-
-def test_champions_league_teams_are_those_of_ec_rows_the_old_csv_did_not_write():
-    rows = [
-        _ec(1, "2024-08-10", "Boston Utd", "Tamworth"),
-        _ec(2, "2024-09-17", "Real Madrid", "Stuttgart"),
-    ]
-
-    assert champions_league_teams(rows, _keys()) == {"Real Madrid", "Stuttgart"}
 
 
 def test_selects_ec_rows_that_the_old_csv_wrote():
