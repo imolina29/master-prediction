@@ -3,6 +3,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from backend.seasons import season_start_year
+
 logger = logging.getLogger(__name__)
 
 FEATURES_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "features"
@@ -73,7 +75,7 @@ def _expand_to_team_rows(df: pd.DataFrame) -> pd.DataFrame:
 def _compute_league_position(expanded: pd.DataFrame) -> pd.Series:
     df = expanded.copy()
     df["match_date"] = pd.to_datetime(df["match_date"])
-    df["season"] = df["match_date"].apply(lambda d: d.year if d.month >= 7 else d.year - 1)
+    df["season"] = df["match_date"].apply(season_start_year)
     df["points"] = df["win"].astype(int) * 3 + df["draw"].astype(int)
 
     df["cum_points"] = df.groupby(["division", "season", "team"])["points"].cumsum()
