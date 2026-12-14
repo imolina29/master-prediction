@@ -65,3 +65,4 @@ docs/
 
 # Nginx runtime config (generated from nginx.conf / nginx-initial.conf during deploy)
 nginx/active.conf
+backups/
